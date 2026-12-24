@@ -101,3 +101,47 @@
 
 .solo-card { margin-bottom: 0; }
 .solo-chevron { font-size: 40rpx; color: #68717d; }
+
+.pack-block {
+  margin-bottom: 28rpx;
+}
+
+.pack-grid {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.pack-item {
+  width: calc(50% - 8rpx);
+  box-sizing: border-box;
+  padding: 18rpx 20rpx;
+  margin: 0 16rpx 16rpx 0;
+  background: #f6f7f9;
+  border: 2rpx solid transparent;
+  border-radius: 16rpx;
+}
+
+.pack-item:nth-child(2n) {
+  margin-right: 0;
+}
+
+.pack-item--active {
+  background: #eef3ff;
+  border-color: #2f6bff;
+}
+
+.pack-name {
+  color: #20242a;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.pack-item--active .pack-name {
+  color: #2f6bff;
+}
+
+.pack-desc {
+  margin-top: 6rpx;
+  color: #8a929c;
+  font-size: 22rpx;
+}

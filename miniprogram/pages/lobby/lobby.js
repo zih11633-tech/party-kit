@@ -2,14 +2,25 @@ const ws = require('../../utils/ws');
 
 const GAMES = [
   { key: 'bomb', name: '数字炸弹', desc: '轮流猜数，猜中炸弹的人输', available: true },
-  { key: 'truth', name: '真心话大冒险', desc: '抽卡问答，不重复出题，可加自定义题', available: true },
+  { key: 'truth', name: '真心话大冒险', desc: '五类题库不重复抽题，可加自定义题', available: true },
   { key: 'werewolf', name: '狼人杀助手', desc: '自由配置身份、随机私密发牌与计时', available: true },
+];
+
+// 真心话大冒险题库分类（mixed 为全部分类混合）
+const TRUTH_PACKS = [
+  { key: 'mixed', name: '混合类', desc: '全部分类随机混抽' },
+  { key: 'family', name: '家庭类', desc: '适合和家人一起玩' },
+  { key: 'classmate', name: '同学聚会类', desc: '校园回忆与同窗趣事' },
+  { key: 'friends', name: '好友爽玩类', desc: '熟人局放开玩' },
+  { key: 'crush', name: '暧昧类', desc: '轻松心动小互动' },
 ];
 
 Page({
   data: {
     nickname: '',
     gameType: 'bomb',
+    truthPacks: TRUTH_PACKS,
+    truthCategory: 'mixed',
     roomIdInput: '',
     games: GAMES,
     loading: false,
@@ -50,6 +61,13 @@ Page({
     this.setData({ gameType: key });
   },
 
+  onSelectPack(e) {
+    const key = e.currentTarget.dataset.key;
+    if (TRUTH_PACKS.some((item) => item.key === key)) {
+      this.setData({ truthCategory: key });
+    }
+  },
+
   readNickname() {
     const nickname = (this.data.nickname || '').trim();
     if (!nickname) {
@@ -81,10 +99,9 @@ Page({
     this.setData({ loading: true });
     try {
       await ws.connect();
-      const state = await ws.request('room.create', {
-        nickname,
-        gameType: this.data.gameType,
-      });
+      const payload = { nickname, gameType: this.data.gameType };
+      if (this.data.gameType === 'truth') payload.category = this.data.truthCategory;
+      const state = await ws.request('room.create', payload);
       this.enterRoom(state, nickname);
     } catch (error) {
       wx.showToast({ title: error.message || '创建房间失败', icon: 'none' });

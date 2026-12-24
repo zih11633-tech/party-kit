@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 
-from server.games import bomb
+from server.games import bomb, truth
 
 
 
@@ -511,9 +511,14 @@ def test_truth_room_draw_and_custom_question(client) -> None:
         guest_state = recv_state(guest_ws)
         assert host_state["phase"] == "playing"
         game = host_state["game"]
+        builtin = truth.load_questions()
+        truth_total = sum(1 for q in builtin if q["kind"] == "truth")
+        dare_total = sum(1 for q in builtin if q["kind"] == "dare")
         assert game["current"] is None
-        assert game["counts"]["truth"]["total"] == 20
-        assert game["counts"]["dare"]["total"] == 20
+        assert game["pack"] == "mixed"
+        assert game["packName"] == "混合类"
+        assert game["counts"]["truth"]["total"] == truth_total
+        assert game["counts"]["dare"]["total"] == dare_total
         assert "deck" not in game
 
         # 客人抽一张真心话，两端同步
@@ -526,7 +531,7 @@ def test_truth_room_draw_and_custom_question(client) -> None:
         assert current["kind"] == "truth"
         assert current["text"]
         assert current["byPlayerId"] == guest_state["you"]["playerId"]
-        assert host_state["game"]["counts"]["truth"]["remaining"] == 19
+        assert host_state["game"]["counts"]["truth"]["remaining"] == truth_total - 1
 
         # 房间内自定义题目：只进本房间牌堆
         guest_ws.send_json(
@@ -539,7 +544,7 @@ def test_truth_room_draw_and_custom_question(client) -> None:
         host_state = recv_state(host_ws)
         recv_state(guest_ws)
         assert host_state["game"]["customCount"] == 1
-        assert host_state["game"]["counts"]["dare"]["total"] == 21
+        assert host_state["game"]["counts"]["dare"]["total"] == dare_total + 1
 
         # 非法动作返回错误码
         guest_ws.send_json(
@@ -735,8 +740,10 @@ def test_truth_restarts_and_resets_deck_for_all_players(client):
         assert a["phase"] == "playing"
         assert a["game"]["current"] is None
         assert a["game"]["customCount"] == a["game"]["historyCount"] == 0
+        builtin = truth.load_questions()
         for kind in ("truth", "dare"):
-            assert a["game"]["counts"][kind]["total"] == a["game"]["counts"][kind]["remaining"] == 20
+            expected = sum(1 for q in builtin if q["kind"] == kind)
+            assert a["game"]["counts"][kind]["total"] == a["game"]["counts"][kind]["remaining"] == expected
 
 
 def test_custom_werewolf_deal_rejoin_finish_and_reset(client):
@@ -874,3 +881,81 @@ def test_bomb_custom_range_restarts_and_can_be_changed(client, monkeypatch):
         a, b = recv_state(host), recv_state(guest)
         assert (a["game"]["low"], a["game"]["high"]) == (-5, 50)
         assert a["game"] == b["game"]
+
+
+def test_truth_room_create_rejects_invalid_category(client) -> None:
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json(
+            {
+                "type": "room.create",
+                "seq": 1,
+                "payload": {"nickname": "房主", "gameType": "truth", "category": "adult"},
+            }
+        )
+        assert recv_error(ws)["code"] == "INVALID_CATEGORY"
+
+
+def test_truth_room_category_pack_and_switch(client) -> None:
+    with client.websocket_connect("/ws") as host, client.websocket_connect("/ws") as guest:
+        host.send_json(
+            {
+                "type": "room.create",
+                "seq": 1,
+                "payload": {"nickname": "房主", "gameType": "truth", "category": "family"},
+            }
+        )
+        room = recv_state(host)
+        assert room["gameType"] == "truth"
+        assert room["category"] == "family"
+        room_id = room["roomId"]
+        send_join(guest, room_id)
+        recv_state(host)
+        recv_state(guest)
+        guest.send_json({"type": "player.ready", "seq": 3, "payload": {"ready": True}})
+        recv_state(host)
+        recv_state(guest)
+
+        host.send_json({"type": "game.start", "seq": 4, "payload": {}})
+        a, b = recv_state(host), recv_state(guest)
+        assert a["game"]["pack"] == b["game"]["pack"] == "family"
+        assert a["game"]["packName"] == "家庭类"
+        assert a["category"] == "family"
+        packs = {p["key"]: p for p in a["game"]["packs"]}
+        assert set(packs) == {"mixed", "family", "classmate", "friends", "crush"}
+        assert packs["family"]["truth"] == 25 and packs["family"]["dare"] == 25
+        assert packs["mixed"]["total"] == packs["family"]["total"] + packs["classmate"]["total"] + packs["friends"]["total"] + packs["crush"]["total"]
+        assert a["game"]["counts"]["truth"]["total"] == 25
+        assert a["game"]["counts"]["dare"]["total"] == 25
+
+        # 抽到的题只能来自家庭类（或混合类）
+        guest.send_json({"type": "game.action", "seq": 5, "payload": {"action": "draw", "kind": "truth"}})
+        recv_state(host)
+        guest_state = recv_state(guest)
+        assert guest_state["game"]["current"]["categoryName"] == "家庭类"
+
+        # 自定义题在当前分类下也能抽到，并且不写回内置题库
+        guest.send_json(
+            {
+                "type": "game.action",
+                "seq": 6,
+                "payload": {"action": "add", "kind": "dare", "text": "给家人一个微笑"},
+            }
+        )
+        host_state = recv_state(host)
+        recv_state(guest)
+        assert host_state["game"]["customCount"] == 1
+        assert host_state["game"]["counts"]["dare"]["total"] == 26
+
+        # 房主切换题库：重新洗牌、清空自定义题与记录，新分类立即生效
+        host.send_json({"type": "game.start", "seq": 7, "payload": {"category": "crush"}})
+        a, b = recv_state(host), recv_state(guest)
+        assert a["game"]["pack"] == b["game"]["pack"] == "crush"
+        assert a["category"] == "crush"
+        assert a["game"]["customCount"] == a["game"]["historyCount"] == 0
+        assert a["game"]["counts"]["truth"]["total"] == 25
+
+        # 非房主不能切换；非法分类返回 INVALID_CATEGORY
+        guest.send_json({"type": "game.start", "seq": 8, "payload": {"category": "friends"}})
+        assert recv_error(guest)["code"] == "NOT_HOST"
+        host.send_json({"type": "game.start", "seq": 9, "payload": {"category": "unknown"}})
+        assert recv_error(host)["code"] == "INVALID_CATEGORY"

@@ -75,9 +75,12 @@ async def smoke_truth() -> None:
     await host.send("game.start", {})
     states = await drain(both)
     game = states["host"]["game"]
-    assert game["counts"]["truth"]["total"] == 20
-    assert game["counts"]["dare"]["total"] == 20
-    print("[truth 1] 开局成功，题库 20 真心话 + 20 大冒险")
+    truth_total = game["counts"]["truth"]["total"]
+    dare_total = game["counts"]["dare"]["total"]
+    assert game["pack"] == "mixed"
+    assert truth_total == dare_total == 100
+    assert {p["key"] for p in game["packs"]} == {"mixed", "family", "classmate", "friends", "crush"}
+    print(f"[truth 1] 开局成功，混合类题库 {truth_total} 真心话 + {dare_total} 大冒险，共 5 个分类")
 
     texts = set()
     for _ in range(3):
@@ -87,7 +90,7 @@ async def smoke_truth() -> None:
         assert states["guest"]["game"]["current"]["text"] == current["text"]
         texts.add(current["text"])
     assert len(texts) == 3, "三次抽题不应重复"
-    assert states["host"]["game"]["counts"]["truth"]["remaining"] == 17
+    assert states["host"]["game"]["counts"]["truth"]["remaining"] == truth_total - 3
     print(f"[truth 2] 连抽 3 张真心话不重复：{sorted(texts)}")
 
     await guest.send(
@@ -95,8 +98,26 @@ async def smoke_truth() -> None:
     )
     states = await drain(both)
     assert states["host"]["game"]["customCount"] == 1
-    assert states["host"]["game"]["counts"]["dare"]["total"] == 21
+    assert states["host"]["game"]["counts"]["dare"]["total"] == dare_total + 1
     print("[truth 3] 房间内自定义题生效")
+
+    # 房主切换到「家庭类」：重新洗牌、清空自定义题，题库只剩家庭类 25+25
+    await host.send("game.start", {"category": "family"})
+    states = await drain(both)
+    family = states["host"]["game"]
+    assert family["pack"] == "family"
+    assert family["counts"]["truth"]["total"] == 25
+    assert family["counts"]["dare"]["total"] == 25
+    assert family["customCount"] == 0
+    await guest.send("game.action", {"action": "draw", "kind": "truth"})
+    states = await drain(both)
+    assert states["guest"]["game"]["current"]["categoryName"] == "家庭类"
+    print("[truth 4] 房主切换家庭类题库成功，抽到题目均属家庭类")
+
+    # 非房主切换题库被拒绝
+    await guest.send("game.start", {"category": "crush"})
+    error = await guest.recv_error()
+    assert error["code"] == "NOT_HOST"
 
     await host_ws.close()
     await guest_ws.close()

@@ -60,7 +60,11 @@ async def _dispatch(
     """把业务消息分发给 RoomManager；返回 False 表示消息类型不受支持。"""
     if message_type == "room.create":
         await rooms.create_room(
-            websocket, payload.get("nickname"), payload.get("gameType", "bomb"), seq
+            websocket,
+            payload.get("nickname"),
+            payload.get("gameType", "bomb"),
+            seq,
+            category=payload.get("category"),
         )
     elif message_type == "room.join":
         await rooms.join_room(

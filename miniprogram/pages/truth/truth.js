@@ -17,6 +17,9 @@ function showLocalError(error, fallback) {
 Page({
   data: {
     phase: 'playing',
+    pack: 'mixed',
+    packName: '混合类',
+    packs: [],
     current: null,
     counts: {
       truth: { kindName: '真心话', total: 0, remaining: 0 },
@@ -114,6 +117,7 @@ Page({
           key: rawCurrent.id || `${rawCurrent.kind}-${rawCurrent.text}`,
           kind: rawCurrent.kind,
           kindName: rawCurrent.kindName || KIND_NAMES[rawCurrent.kind] || '',
+          categoryName: rawCurrent.categoryName || '',
           text: rawCurrent.text,
           custom: !!rawCurrent.custom,
           byName: findName(players, rawCurrent.byPlayerId) || '玩家',
@@ -142,8 +146,18 @@ Page({
       };
     };
 
+    const pack = game.pack || 'mixed';
+    const packs = (game.packs || []).map((item) => ({
+      key: item.key,
+      name: item.name || item.key,
+      total: item.total || 0,
+    }));
+
     this.setData({
       phase: state.phase,
+      pack,
+      packName: game.packName || '混合类',
+      packs,
       current,
       counts: { truth: toCount('truth'), dare: toCount('dare') },
       historyView,
@@ -151,6 +165,27 @@ Page({
       customCount: game.customCount || 0,
       isHost: state.you.isHost,
       sending: false,
+    });
+  },
+
+  onSwitchPack(e) {
+    const key = e.currentTarget.dataset.key;
+    if (!this.data.isHost) {
+      wx.showToast({ title: '只有房主可以切换题库', icon: 'none' });
+      return;
+    }
+    if (this.data.sending || !key || key === this.data.pack) return;
+    wx.showModal({
+      title: '切换题库',
+      content: '切换后会重新洗牌，并清空本局抽题记录与自定义题，确定切换吗？',
+      success: (res) => {
+        if (!res.confirm) return;
+        this.setData({ sending: true });
+        ws.send('game.start', { category: key }).catch((error) => {
+          this.setData({ sending: false });
+          showLocalError(error, '切换题库失败');
+        });
+      },
     });
   },
 

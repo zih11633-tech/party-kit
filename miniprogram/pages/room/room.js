@@ -7,6 +7,15 @@ const GAME_NAMES = {
   werewolf: '狼人杀助手',
 };
 
+// 真心话大冒险题库分类名称（仅用于房间页展示）
+const TRUTH_PACK_NAMES = {
+  mixed: '混合类',
+  family: '家庭类',
+  classmate: '同学聚会类',
+  friends: '好友爽玩类',
+  crush: '暧昧类',
+};
+
 // 各玩法对应的对局页面
 const GAME_PAGES = {
   bomb: '/pages/bomb/bomb',
@@ -206,10 +215,14 @@ Page({
       configPatch.bombHigh = String(state.game.initialHigh != null ? state.game.initialHigh : 100);
       this.bombSetupLoaded = true;
     }
+    const truthPack = state.gameType === 'truth'
+      ? (state.category || (state.game && state.game.pack) || 'mixed')
+      : '';
+    const packSuffix = truthPack && TRUTH_PACK_NAMES[truthPack] ? ` · ${TRUTH_PACK_NAMES[truthPack]}` : '';
     const patch = {
       roomId: state.roomId,
       gameType: state.gameType,
-      gameName: GAME_NAMES[state.gameType] || '聚会玩法',
+      gameName: `${GAME_NAMES[state.gameType] || '聚会玩法'}${packSuffix}`,
       phase: state.phase,
       phaseLabel: phaseText(state.phase),
       inGame,

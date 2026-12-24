@@ -126,12 +126,64 @@ def test_unknown_action_rejected() -> None:
 
 
 def test_builtin_questions_file_is_healthy() -> None:
-    """内置题库：结构合法、数量足够、无空题。"""
+    """内置题库：结构合法、分类齐全、每类题量足够、无重复。"""
     questions = truth.load_questions()
-    assert len(questions) >= 20
+    assert len(questions) >= 200
     kinds = {q["kind"] for q in questions}
     assert kinds == {"truth", "dare"}
     assert all(2 <= len(q["text"]) <= 60 for q in questions)
+    assert all(q["category"] in truth.CATEGORIES for q in questions)
+    keys = [(q["kind"], q["text"]) for q in questions]
+    assert len(keys) == len(set(keys)), "内置题库不应有重复题目"
+    for category in truth.CATEGORIES:
+        for kind in truth.KINDS:
+            count = sum(1 for q in questions if q["category"] == category and q["kind"] == kind)
+            assert count >= 20, f"{category}/{kind} 题目不足 20 道"
+
+
+def test_category_pack_filters_questions() -> None:
+    questions = [
+        {"kind": "truth", "category": "family", "text": "家庭真心话"},
+        {"kind": "truth", "category": "friends", "text": "好友真心话"},
+        {"kind": "dare", "category": "family", "text": "家庭大冒险"},
+        {"kind": "dare", "category": "crush", "text": "暧昧大冒险"},
+        {"kind": "truth", "text": "无分类题目"},
+    ]
+    game = truth.start_game(["p1", "p2"], "p1", {"questions": questions, "category": "family"})
+    assert game["category"] == "family"
+    assert game["categoryName"] == "家庭类"
+    assert {q["text"] for q in game["deck"]} == {"家庭真心话", "家庭大冒险", "无分类题目"}
+
+    snap = truth.public_snapshot(game, "playing")
+    assert snap["pack"] == "family"
+    assert snap["packName"] == "家庭类"
+    packs = {p["key"]: p for p in snap["packs"]}
+    assert packs["family"] == {"key": "family", "name": "家庭类", "truth": 1, "dare": 1, "total": 2}
+    assert packs["friends"]["total"] == 1
+    assert packs["mixed"]["total"] == 5
+
+    mixed = truth.start_game(["p1", "p2"], "p1", {"questions": questions})
+    assert mixed["category"] == "mixed"
+    assert mixed["categoryName"] == "混合类"
+    assert len(mixed["deck"]) == 5
+
+
+def test_invalid_category_rejected() -> None:
+    with pytest.raises(truth.GameError) as exc_info:
+        truth.start_game(["p1", "p2"], "p1", {"questions": make_questions(), "category": "adult"})
+    assert exc_info.value.code == "INVALID_CATEGORY"
+
+
+def test_custom_question_drawable_in_specific_pack() -> None:
+    questions = [{"kind": "truth", "category": "family", "text": "家庭真心话"}]
+    game = truth.start_game(["p1", "p2"], "p1", {"questions": questions, "category": "family"})
+    truth.apply_action(game, ["p1", "p2"], "p1", "add", {"kind": "dare", "text": "给家人一个微笑"})
+    for _ in range(2):
+        truth.apply_action(game, ["p1", "p2"], "p1", "draw", {"kind": "dare"})
+        assert game["current"]["text"] == "给家人一个微笑"
+        assert game["current"]["custom"] is True
+        assert game["current"]["categoryName"] is None
+    assert truth.public_snapshot(game, "playing")["customCount"] == 1
 
 
 def test_duplicate_question_cannot_enter_deck():

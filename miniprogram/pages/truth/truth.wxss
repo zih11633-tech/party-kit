@@ -34,6 +34,54 @@
   font-weight: 700;
 }
 
+.pack-panel {
+  margin-bottom: 0;
+}
+
+.pack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.pack-tip {
+  color: #9aa1aa;
+  font-size: 22rpx;
+}
+
+.pack-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.pack-chip {
+  display: flex;
+  align-items: center;
+  padding: 10rpx 22rpx;
+  margin: 0 14rpx 14rpx 0;
+  color: #68717d;
+  font-size: 24rpx;
+  background: #f6f7f9;
+  border-radius: 999rpx;
+}
+
+.pack-chip--active {
+  color: #ffffff;
+  background: #2f6bff;
+}
+
+.pack-count {
+  margin-left: 8rpx;
+  font-size: 20rpx;
+  opacity: 0.8;
+}
+
+.card-tag--pack {
+  color: #2f6bff;
+  background: #eef3ff;
+}
+
 .card-panel {
   min-height: 320rpx;
   display: flex;

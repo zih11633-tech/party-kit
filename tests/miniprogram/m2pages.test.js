@@ -29,7 +29,14 @@ global.wx = {
   setClipboardData() {},
 };
 
-const appStub = { globalData: { nickname: '', session: null }, clearSession() {} };
+const appStub = {
+  globalData: { nickname: '', session: null },
+  clearSession() {},
+  saveNickname() {},
+  saveSession(session) {
+    this.globalData.session = session;
+  },
+};
 global.getApp = () => appStub;
 
 let capturedPage = null;
@@ -47,6 +54,8 @@ require('../../miniprogram/pages/truth/truth.js');
 const truthDef = capturedPage;
 require('../../miniprogram/pages/werewolf/werewolf.js');
 const werewolfDef = capturedPage;
+require('../../miniprogram/pages/lobby/lobby.js');
+const lobbyDef = capturedPage;
 
 function instantiate(definition) {
   const page = Object.create(definition);
@@ -86,14 +95,25 @@ function makeTruthState() {
     hostId: 'host',
     players: makePlayers(2),
     game: {
+      pack: 'family',
+      packName: '家庭类',
+      packs: [
+        { key: 'mixed', name: '混合类', truth: 100, dare: 100, total: 200 },
+        { key: 'family', name: '家庭类', truth: 25, dare: 25, total: 50 },
+        { key: 'classmate', name: '同学聚会类', truth: 25, dare: 25, total: 50 },
+        { key: 'friends', name: '好友爽玩类', truth: 25, dare: 25, total: 50 },
+        { key: 'crush', name: '暧昧类', truth: 25, dare: 25, total: 50 },
+      ],
       counts: {
-        truth: { kind: 'truth', kindName: '真心话', total: 20, remaining: 18 },
-        dare: { kind: 'dare', kindName: '大冒险', total: 20, remaining: 20 },
+        truth: { kind: 'truth', kindName: '真心话', total: 25, remaining: 23 },
+        dare: { kind: 'dare', kindName: '大冒险', total: 25, remaining: 25 },
       },
       current: {
         id: 'q5',
         kind: 'dare',
         kindName: '大冒险',
+        category: 'family',
+        categoryName: '家庭类',
         text: '唱一句你最近常听的歌。',
         custom: false,
         byPlayerId: 'p1',
@@ -179,8 +199,13 @@ test('truth.applyState 渲染当前卡片、剩余数量与历史记录', () => 
   assert.equal(page.data.current.kindName, '大冒险');
   assert.equal(page.data.current.text, '唱一句你最近常听的歌。');
   assert.equal(page.data.current.byName, '玩家1');
-  assert.equal(page.data.counts.truth.remaining, 18);
-  assert.equal(page.data.counts.dare.total, 20);
+  assert.equal(page.data.current.categoryName, '家庭类');
+  assert.equal(page.data.pack, 'family');
+  assert.equal(page.data.packName, '家庭类');
+  assert.equal(page.data.packs.length, 5);
+  assert.equal(page.data.packs[1].total, 50);
+  assert.equal(page.data.counts.truth.remaining, 23);
+  assert.equal(page.data.counts.dare.total, 25);
   assert.equal(page.data.historyView.length, 2);
   assert.equal(page.data.historyView[0].text, '唱一句你最近常听的歌。', '最新的题排在最前');
   assert.equal(page.data.historyView[0].byName, '玩家1');
@@ -374,6 +399,56 @@ test('werewolf 结算阶段显示胜方并隐藏流程控制', () => {
   assert.equal(page.data.winnerName, '好人阵营获胜');
   assert.equal(page.data.canNext, false);
   assert.equal(page.data.canVote, false);
+});
+
+test('truth 房主可切换题库，非房主只提示不发送', () => {
+  reset();
+  const page = instantiate(truthDef);
+  page.roomId = '123456';
+  page.applyState(makeTruthState());
+
+  // 非房主：提示且不发送
+  page.onSwitchPack({ currentTarget: { dataset: { key: 'crush' } } });
+  assert.deepEqual(toasts, ['只有房主可以切换题库']);
+  assert.equal(sent.length, 0);
+
+  // 房主：确认后发送 game.start + category
+  const hostState = makeTruthState();
+  hostState.you.isHost = true;
+  page.applyState(hostState);
+  page.onSwitchPack({ currentTarget: { dataset: { key: 'crush' } } });
+  assert.deepEqual(sent, [{ type: 'game.start', payload: { category: 'crush' } }]);
+
+  // 点击当前分类不重复发送
+  reset();
+  page.data.sending = false;
+  page.onSwitchPack({ currentTarget: { dataset: { key: 'family' } } });
+  assert.equal(sent.length, 0);
+});
+
+test('lobby 创建真心话房间携带题库分类，其他玩法不带', async () => {
+  reset();
+  const originalConnect = ws.connect;
+  const originalRequest = ws.request;
+  ws.connect = async () => {};
+  ws.request = async (type, payload) => {
+    sent.push({ type, payload });
+    return { roomId: '123456', you: { playerId: 'host', token: 'tok' } };
+  };
+  try {
+    const page = instantiate(lobbyDef);
+    page.setData({ nickname: '房主', gameType: 'truth', truthCategory: 'classmate' });
+    await page.onCreateTap();
+    page.setData({ gameType: 'bomb' });
+    await page.onCreateTap();
+  } finally {
+    ws.connect = originalConnect;
+    ws.request = originalRequest;
+  }
+  assert.deepEqual(sent, [
+    { type: 'room.create', payload: { nickname: '房主', gameType: 'truth', category: 'classmate' } },
+    { type: 'room.create', payload: { nickname: '房主', gameType: 'bomb' } },
+  ]);
 });
 
 test('truth / werewolf 断线时解除发送锁定', () => {

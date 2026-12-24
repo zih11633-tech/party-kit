@@ -43,6 +43,22 @@
       </view>
     </view>
 
+    <view wx:if="{{gameType === 'truth'}}" class="pack-block">
+      <view class="field-label">选择题库分类</view>
+      <view class="pack-grid">
+        <view
+          wx:for="{{truthPacks}}"
+          wx:key="key"
+          class="pack-item {{truthCategory === item.key ? 'pack-item--active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onSelectPack"
+        >
+          <view class="pack-name">{{item.name}}</view>
+          <view class="pack-desc">{{item.desc}}</view>
+        </view>
+      </view>
+    </view>
+
     <button class="btn btn-primary create-btn" loading="{{loading}}" bindtap="onCreateTap">
       创建房间
     </button>

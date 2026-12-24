@@ -60,6 +60,8 @@ class Room:
     phase: str = "waiting"
     game: dict[str, Any] = field(default_factory=dict)
     werewolf_setup: dict[str, Any] | None = None
+    # 真心话大冒险的题库分类（mixed/family/classmate/friends/crush）
+    category: str = truth.MIXED
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -153,6 +155,7 @@ class RoomManager:
             ],
             **({"roleSetup": room.werewolf_setup, "maxPlayers": WEREWOLF_MAX_ROOM_PLAYERS} if
                room.game_type == "werewolf" and player.player_id == room.host_id else {}),
+            **({"category": room.category} if room.game_type == "truth" else {}),
             "game": (
                 GAME_MODULES[room.game_type].public_snapshot(
                     room.game,
@@ -207,11 +210,18 @@ class RoomManager:
     # ---------- 房间操作 ----------
 
     async def create_room(
-        self, websocket: WebSocket, nickname: Any, game_type: Any = "bomb", seq: int | None = None
+        self,
+        websocket: WebSocket,
+        nickname: Any,
+        game_type: Any = "bomb",
+        seq: int | None = None,
+        category: Any = None,
     ) -> None:
         clean_nickname = self._clean_nickname(nickname)
         if not isinstance(game_type, str) or game_type not in SUPPORTED_GAMES:
             raise RoomError("UNSUPPORTED_GAME", "暂不支持该玩法")
+        # 真心话题库分类：缺省混合类，非法值直接拒绝（不影响其他玩法）
+        room_category = truth.normalize_category(category) if game_type == "truth" else truth.MIXED
         async with self._lock:
             self._cleanup_idle_rooms()
             if websocket in self._sessions:
@@ -220,6 +230,7 @@ class RoomManager:
                 room_id=self._new_room_id(),
                 game_type=game_type,
                 host_id="",
+                category=room_category,
             )
             host = self._new_player(clean_nickname, ready=True)
             room.host_id = host.player_id
@@ -389,8 +400,16 @@ class RoomManager:
             ):
                 raise RoomError("NOT_READY", "还有玩家未准备")
             module = GAME_MODULES[room.game_type]
-            # 真心话的公开协议只接受 game.start {}；不能通过客户端替换题库。
-            config = {} if room.game_type == "truth" else payload
+            # 真心话的公开协议只接受题库分类参数；不能通过客户端替换题库。
+            if room.game_type == "truth":
+                requested = payload.get("category") if isinstance(payload, dict) else None
+                if requested is None and room.game:
+                    requested = room.game.get("category")
+                if requested is None:
+                    requested = room.category
+                config = {"category": requested}
+            else:
+                config = payload
             if room.game_type == "werewolf" and not config and room.werewolf_setup is not None:
                 config = room.werewolf_setup
             if room.game_type == "bomb" and room.game and not config:
@@ -402,6 +421,8 @@ class RoomManager:
             room.game = module.start_game(room.player_ids(), room.host_id, config)
             if room.game_type == "werewolf":
                 room.werewolf_setup = room.game["setup"]
+            if room.game_type == "truth":
+                room.category = room.game["category"]
             # 各玩法可自定义初始阶段（狼人杀为 night），其余默认 playing
             room.phase = room.game.get("phase") or "playing"
             room.updated_at = time.time()
