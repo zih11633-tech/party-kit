@@ -2,7 +2,7 @@
 
 > 本文档是项目的**唯一事实来源**，用于交接给执行开发的大模型。所有已对齐的决策以本文为准；如需变更，在文末「变更日志」中记录。
 >
-> 更新日期：2026-12-24　｜　当前阶段：M1 稳定性修复完成（39 项自动化测试通过），待微信开发者工具与双设备实际联调验收；M2 冻结中
+> 更新日期：2026-12-24　｜　当前阶段：M2 玩法代码完成（真心话大冒险 + 狼人杀助手，自动化测试 76 项通过），待真机/多设备联调验收
 
 ---
 
@@ -328,3 +328,8 @@ waiting → playing → finished
 - 2026-12-24：完成 M1：新增 `server/games/bomb.py`（数字炸弹状态机）、`server/room_manager.py`（房间/成员/重连/广播）、`server/tests/test_rooms.py` 与 `test_bomb.py`，后端共 18 项测试通过；小程序新增 `utils/config.js`、`utils/ws.js`、大厅业务、房间页、数字炸弹页与分享邀请；`docs/WS_PROTOCOL.md` 更新为 M1 协议。
 - 2026-12-24：M1 稳定性修复（分支 `fix/m1-reconnect-stability`）：`room.join` 改为 token 优先恢复座位（修复同一连接重复 join 丢座位/房主、同 token 新连接接管旧连接），重连允许空/缺省昵称并保留原昵称；`finished` 阶段新玩家加入改报 `ROOM_FINISHED`；`ws.js` 的 `request` 支持 `expectRoomId` 过滤其他房间 state；页面错误提示去重；`bomb.wxml` 改 `wx:key="key"`；猜数输入保留原始值、提交时校验整数；新增后端回归测试 8 项与小程序端 Node 测试 13 项（`tests/miniprogram/`），合计 39 项通过；新增 `docs/M1_ACCEPTANCE.md` 联调验收清单。
 - 2026-12-24：项目推送至 GitHub `zih11633-tech/party-kit`（SSH over 443，因本机直连 github.com:443 被阻断）。
+- 2026-12-24：M1 验收推进：修复分支合并进 `main`（`4539725`）；新增真实进程冒烟脚本 `scripts/smoke_m1.py`（uvicorn + 双 WebSocket 客户端跑通建房→加入→准备→开始→猜数→掉线→重连→幂等重复 join），本机运行 `SMOKE OK`；`main` 已推送。
+- 2026-12-24：M2 玩法落地：
+  - 后端：新增 `server/games/truth.py`（抽题不重复、抽完自动重置、房间内自定义题、`counts/current/history` 快照）、`server/games/werewolf.py`（主持人=房主不参与身份分配，6/7/8 人板子，阶段 night→day→voting→finished，倒计时 start/pause/resume/clear 由服务端记录 `endsAt`，按视角快照：玩家只看自己身份、主持人看全场）、`server/data/questions.json` 填充 40 道健康题目（20 真心话 + 20 大冒险）；`room_manager.py` 改为 `GAME_MODULES` 泛化分发、`IN_GAME_PHASES` 判断对局中、按视角调用 `public_snapshot(..., viewer_id, is_host)`、房主离开同步 `game.hostId`、`MAX_PLAYERS` 提到 9；`bomb.start_game` 统一为 `(player_ids, host_id, config)`；`main.py` 统一捕获各玩法 `GameError`。
+  - 小程序：新增 `pages/truth`（抽卡/随机/自定义题/重新洗牌）、`pages/werewolf`（身份牌、倒计时按 `endsAt` 本地刷新、主持人流程控制/放逐/身份总览）、大厅开放两个玩法、房间页按 `gameType` 动态进入对局页并适配 `night/day/voting` 阶段显示、`app.json` 注册页面。
+  - 测试：后端新增 `test_truth.py`、`test_werewolf.py` 与房间集成测试，共 53 项通过；小程序端新增 `tests/miniprogram/m2pages.test.js`，共 23 项通过；合计 76 项。新增 `docs/M2_ACCEPTANCE.md` 联调清单。

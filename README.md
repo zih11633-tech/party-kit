@@ -22,10 +22,15 @@
 - [x] M1 稳定性修复（分支 `fix/m1-reconnect-stability`）：重复 join 丢座位/房主、空昵称重连、state 校验 roomId、错误提示去重、`wx:key`、输入校验、`finished` 文案
 - [x] 自动化测试 39 项通过：后端 pytest 26 项 + 小程序端 Node 测试 13 项
 - [x] 已连接 GitHub：https://github.com/zih11633-tech/party-kit
-- [ ] **当前阶段**：M1 真机 / 双设备实际联调验收（清单见 `docs/M1_ACCEPTANCE.md`）
-- [ ] M2：真心话大冒险、狼人杀身份分发与计时
+- [x] M1 端到端冒烟：真实 uvicorn + 真实 WebSocket 双客户端跑通建房→加入→准备→开始→猜数→掉线→重连（`scripts/smoke_m1.py`）
+- [x] M2：真心话大冒险（内置 40 题题库、不重复抽题、房间内自定义题）
+- [x] M2：狼人杀助手（主持人发身份、玩家只看自己身份、阶段推进、发言/投票倒计时）
+- [x] M2：小程序大厅开放两个新玩法，房间页按玩法动态进入对应对局页
+- [x] 自动化测试 76 项通过：后端 pytest 53 项 + 小程序端 Node 测试 23 项
+- [ ] **待人工确认**：微信开发者工具 / 真机联调（M1 见 `docs/M1_ACCEPTANCE.md`，M2 见 `docs/M2_ACCEPTANCE.md`）
+- [ ] **待用户操作**：注册个人主体小程序并将真实 AppID 写入 `miniprogram/project.config.json`
 
-> 当前状态：M1 代码与稳定性修复完成、自动化测试全部通过，等待微信开发者工具与双设备实际联调验收，之后进入 M2。
+> 当前状态：M2 玩法代码完成、自动化测试全部通过；真机/多设备联调验收待进行，之后进入 M3（更多玩法与部署上线）。
 
 ## 技术栈
 
@@ -57,11 +62,11 @@ WebSocket 地址：`ws://127.0.0.1:8000/ws`。发送以下 JSON 可验证心跳�
 {"type":"heartbeat","seq":1,"payload":{},"ts":1766563200000}
 ```
 
-预期收到 `type` 为 `heartbeat.ack`、`seq` 为 `1` 的响应。M1 已支持 `room.create`、`room.join`、`room.leave`、`player.ready`、`game.start`、`game.action` 等消息，协议详见 [`docs/WS_PROTOCOL.md`](docs/WS_PROTOCOL.md)。
+预期收到 `type` 为 `heartbeat.ack`、`seq` 为 `1` 的响应。已支持 `room.create`、`room.join`、`room.leave`、`player.ready`、`game.start`、`game.action` 等消息；`gameType` 取 `bomb` / `truth` / `werewolf`，协议详见 [`docs/WS_PROTOCOL.md`](docs/WS_PROTOCOL.md)。
 
 ## 运行测试
 
-后端（Python，26 项）：
+后端（Python，53 项）：
 
 ```powershell
 conda activate zyj_DL_gpu
@@ -69,10 +74,17 @@ pip install -r server/requirements-dev.txt
 python -m pytest server/tests -q
 ```
 
-小程序端逻辑（Node.js 18+，13 项，使用模拟的微信环境）：
+小程序端逻辑（Node.js 18+，23 项，使用模拟的微信环境）：
 
 ```powershell
-node --test tests/miniprogram/ws.test.js tests/miniprogram/pages.test.js
+node --test tests/miniprogram/ws.test.js tests/miniprogram/pages.test.js tests/miniprogram/m2pages.test.js
+```
+
+真实进程冒烟（先启动后端，再另开终端）：
+
+```powershell
+python scripts/smoke_m1.py ws://127.0.0.1:8000/ws   # 房间/数字炸弹/重连
+python scripts/smoke_m2.py ws://127.0.0.1:8000/ws   # 真心话大冒险/狼人杀
 ```
 
 > Node 测试只验证 `utils/ws.js` 与页面逻辑（消息匹配、重连载荷、输入校验、状态计算），不能代替微信开发者工具与真机验证。
@@ -81,27 +93,33 @@ node --test tests/miniprogram/ws.test.js tests/miniprogram/pages.test.js
 
 ```text
 party-kit/
-├── docs/                 # 项目规划、协议与交接文档
+├── docs/                 # 项目规划、协议、验收清单与交接文档
 ├── server/
 │   ├── main.py           # FastAPI 入口、REST 与 WebSocket 路由
 │   ├── ws_manager.py     # WebSocket 连接管理
-│   ├── games/            # 可插拔玩法模块
-│   ├── data/              # 题库数据
-│   ├── tests/             # 后端烟测
+│   ├── room_manager.py   # 房间/成员/重连/广播与玩法分发
+│   ├── games/            # 可插拔玩法：bomb.py / truth.py / werewolf.py
+│   ├── data/             # 题库数据（questions.json）
+│   ├── tests/            # 后端测试
 │   └── requirements*.txt
-├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹）
+├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹、真心话大冒险、狼人杀助手）
+├── scripts/               # 真实进程冒烟脚本
 ├── tests/miniprogram/     # 小程序端 Node 测试（模拟 wx 环境）
 ├── README.md
 └── .gitignore
 ```
 
-## 本地联调（数字炸弹）
+## 本地联调
 
 1. 启动后端（见上）。
-2. 微信开发者工具导入 `miniprogram/`，编译后在模拟器输入昵称，点「创建房间」。
+2. 微信开发者工具导入 `miniprogram/`，编译后在模拟器输入昵称，选择玩法后点「创建房间」。
 3. 点「邀请好友」把卡片发给另一个微信账号，或在大厅输入 6 位房间号加入；也可点工具栏「预览」用手机扫码加入。
-4. 成员点「准备」后，房主点「开始游戏」，双方进入数字炸弹页轮流猜数。
+4. 成员点「准备」后，房主点「开始游戏」，自动进入对应对局页：
+   - 数字炸弹：轮流猜数，猜中炸弹者输；
+   - 真心话大冒险：任意玩家抽真心话/大冒险/随机，可加房间内自定义题；
+   - 狼人杀助手：房主是主持人，其余 6~8 人分身份；主持人推进阶段、开倒计时、录入投票结果。
 5. 真机调试时把 `miniprogram/utils/config.js` 的 `WS_URL` 改成电脑局域网 IP（`ws://192.168.x.x:8000/ws`），手机与电脑连同一 WiFi。
+6. 逐项验收清单见 [`docs/M1_ACCEPTANCE.md`](docs/M1_ACCEPTANCE.md) 与 [`docs/M2_ACCEPTANCE.md`](docs/M2_ACCEPTANCE.md)。
 
 ## 导入微信开发者工具
 

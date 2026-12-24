@@ -1,4 +1,4 @@
-# WebSocket 协议（M1）
+# WebSocket 协议（M1 房间/数字炸弹 + M2 真心话大冒险/狼人杀）
 
 连接地址：`ws://127.0.0.1:8000/ws`（开发期）。正式环境使用 `wss://`。
 
@@ -26,20 +26,20 @@
 
 | type | payload | 说明 |
 |---|---|---|
-| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }` | 建房；房主自动准备 |
+| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf`；房主自动准备 |
 | `room.join` | `{ "roomId": "482913", "nickname": "小红" }` | 加入房间（仅 `waiting` 阶段可加入） |
 | `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位；`nickname` 可省略或传空串（保留原昵称），传非空则更新昵称 |
 | `room.leave` | `{}` | 主动离开房间；房主离开时自动转移房主，房间无人则关闭 |
 | `player.ready` | `{ "ready": true }` | 非房主设置准备状态（仅 `waiting` 阶段） |
-| `game.start` | `{}` 或 `{ "low": 1, "high": 100 }` | 房主开始游戏；`waiting` 或 `finished` 阶段均可调用（即“再来一局”） |
-| `game.action` | `{ "action": "guess", "number": 42 }` | 数字炸弹猜数 |
+| `game.start` | `{}` 或 `{ "low": 1, "high": 100 }` / `{ "boardSize": 6 }` | 房主开始游戏；`waiting` 或 `finished` 阶段可调用（即“再来一局”）；各玩法参数见下文 |
+| `game.action` | `{ "action": "guess", "number": 42 }` | 玩法动作，具体 `action` 见各玩法章节 |
 | `heartbeat` | `{}` | 心跳，服务端返回 `heartbeat.ack` |
 
 ### 房间号与人数
 
 - 房间号为 6 位数字，由服务端生成。
-- 单房间最多 8 名玩家。
-- 至少 2 名玩家、且所有非房主玩家都已准备，房主才能开始游戏。
+- 单房间最多 9 名玩家（狼人杀 8 人局 + 1 名主持人）。
+- 至少 2 名玩家、且所有非房主玩家都已准备，房主才能开始游戏（狼人杀另有 6~8 名非房主玩家的要求）。
 
 ## 服务端 → 客户端
 
@@ -77,7 +77,7 @@
 }
 ```
 
-`phase` 取值：`waiting`（等待开始）、`playing`（游戏中）、`finished`（本局结束）。
+`phase` 取值：`waiting`（等待开始）、`playing`（数字炸弹/真心话进行中）、`night` / `day` / `voting`（狼人杀进行中）、`finished`（本局结束）。房间处于对局中的判断：`playing` / `night` / `day` / `voting` 均视为“进行中”。
 
 ### `error`：错误响应
 
@@ -106,6 +106,79 @@
   - 猜数小于炸弹：`low = number + 1`；大于炸弹：`high = number - 1`；然后轮到下一位玩家。
 - `finished` 阶段房主再次发送 `game.start` 即可开始新一局（区间重置、炸弹重新随机）。
 
+## 真心话大冒险（`gameType: "truth"`）
+
+- 房主 `game.start {}` 开始：服务端洗牌题库并清空使用记录；`phase` 始终为 `playing`。房主可再次 `game.start` 重新洗牌（“重新洗牌”）。
+- 任意玩家都可以抽卡；抽过的题不会重复，某类题抽完后自动重置该类的使用记录再抽。
+- 自定义题目只加入**当前房间**的牌堆，不写回题库文件。
+
+| `game.action` 的 `action` | payload | 说明 |
+|---|---|---|
+| `draw` | `{ "kind": "truth" \| "dare" \| "any" }` | 抽一张题，写入 `game.current` |
+| `add` | `{ "kind": "truth" \| "dare", "text": "2~60 字" }` | 添加一道房间内自定义题 |
+
+`game` 快照（所有玩家相同）：
+
+```json
+{
+  "counts": {
+    "truth": { "kind": "truth", "kindName": "真心话", "total": 20, "remaining": 19 },
+    "dare": { "kind": "dare", "kindName": "大冒险", "total": 20, "remaining": 20 }
+  },
+  "current": { "id": "q5", "kind": "dare", "kindName": "大冒险", "text": "唱一句你最近常听的歌。", "custom": false, "byPlayerId": "p_9988776655" },
+  "history": [{ "kind": "dare", "text": "唱一句你最近常听的歌。", "byPlayerId": "p_9988776655" }],
+  "historyCount": 1,
+  "customCount": 0
+}
+```
+
+- `history` 只返回最近 10 条；整副牌堆（`deck`）不会下发。
+
+## 狼人杀助手（`gameType: "werewolf"`）
+
+定位是线下面对面的主持人助手：**房主是主持人（上帝），不参与身份分配**；其余玩家随机分配身份。
+
+- 开局：房主 `game.start {}` 或 `game.start { "boardSize": 6 }`；`boardSize` 缺省时取房间内非房主玩家数。
+- 板子：6 人 = 2 狼人 + 预言家 + 女巫 + 2 平民；7 人 = 2 狼人 + 预言家 + 女巫 + 3 平民；8 人 = 3 狼人 + 预言家 + 女巫 + 3 平民。
+- 阶段（写入房间 `phase` 与 `game.phase`）：`night`（夜晚）→ `day`（白天发言）→ `voting`（投票）→ 淘汰结算 → 下一轮 `night`，或 `finished`。阶段切换会清空上一阶段的倒计时。
+- 胜负：存活狼人 = 0 → 好人胜（`winner: "villager"`）；存活狼人 ≥ 存活好人 → 狼人胜（`winner: "werewolf"`）。
+
+| `game.action` 的 `action` | payload | 说明 |
+|---|---|---|
+| `phase.next` | `{}` | 主持人：`night → day`、`day → voting`；`voting` 阶段需用 `vote.result` |
+| `vote.result` | `{ "targetId": "p_xxx" }` 或 `{ "targetId": null }` | 主持人：放逐一名存活玩家或宣布本轮无人出局；随后进入下一夜或结算 |
+| `timer.start` | `{ "seconds": 60 }` | 主持人：开始倒计时（10~600 秒） |
+| `timer.pause` / `timer.resume` / `timer.clear` | `{}` | 主持人：暂停 / 继续 / 清除倒计时 |
+
+`game` 快照（**按视角不同**）：
+
+```json
+{
+  "boardSize": 6,
+  "phase": "day",
+  "phaseName": "白天发言",
+  "round": 1,
+  "winner": null,
+  "winnerName": null,
+  "eliminated": [],
+  "lastEliminated": null,
+  "rolePlayers": ["p1", "p2", "p3", "p4", "p5", "p6"],
+  "aliveIds": ["p1", "p2", "p3", "p4", "p5", "p6"],
+  "timer": { "running": true, "totalSeconds": 60, "remainingMs": 45000, "endsAt": 1766563260000, "serverNow": 1766563215000 },
+  "yourRole": "seer",
+  "yourRoleName": "预言家",
+  "yourRoleHint": "每晚可以查验一名玩家的身份",
+  "roles": [{ "playerId": "p1", "role": "werewolf", "roleName": "狼人" }],
+  "roleCounts": { "werewolf": 2, "seer": 1, "witch": 1, "villager": 2 }
+}
+```
+
+- `yourRole` / `yourRoleName` / `yourRoleHint`：玩家视角为自己的身份；主持人恒为 `null`。
+- `roles` / `roleCounts`：**只发给主持人**，玩家视角不会出现这两个字段。
+- `timer`：`remainingMs` 为服务端计算的剩余毫秒；运行时客户端用 `endsAt - (本地时间 + (serverNow - 收到时本地时间))` 每秒刷新，暂停时 `endsAt` 为 `null`、`remainingMs` 为冻结值。
+- 已出局玩家仍能看到自己的身份牌，但不在 `aliveIds` 中。
+- 中途离开的玩家：其身份保留在 `roles` 记录中（主持人视角昵称显示为“已离开”）；主持人离开时自动转移房主，并同步更新 `game.hostId`。
+
 ## 错误码
 
 | code | 含义 |
@@ -116,7 +189,7 @@
 | `INVALID_NICKNAME` | 昵称为空或超过 12 个字 |
 | `INVALID_ROOM_ID` | 房间号为空 |
 | `ROOM_NOT_FOUND` | 房间不存在或已关闭 |
-| `ROOM_FULL` | 房间人数已满（8 人） |
+| `ROOM_FULL` | 房间人数已满（9 人） |
 | `ROOM_PLAYING` | 游戏进行中，不能加入 / 修改准备状态 |
 | `ROOM_FINISHED` | 本局已结束，新玩家需等房主开始新一局后再加入 |
 | `NOT_IN_ROOM` | 尚未加入任何房间 |
@@ -131,6 +204,18 @@
 | `OUT_OF_RANGE` | 猜测超出当前区间 |
 | `INVALID_RANGE` | 区间参数不合法 |
 | `UNKNOWN_ACTION` | 不支持的玩法动作 |
+| `INVALID_KIND` | 真心话大冒险：题型不是 truth / dare / any |
+| `INVALID_QUESTION` | 真心话大冒险：自定义题目长度不在 2~60 字 |
+| `NO_QUESTIONS` | 真心话大冒险：该范围没有可抽的题目 / 题库为空 |
+| `NEED_VOTE_RESULT` | 狼人杀：投票阶段需先录入投票结果 |
+| `NOT_VOTING` | 狼人杀：当前不在投票阶段 |
+| `INVALID_TARGET` | 狼人杀：放逐目标不是在场玩家 |
+| `TARGET_ELIMINATED` | 狼人杀：该玩家已经出局 |
+| `NO_TIMER` | 狼人杀：没有可暂停/继续的倒计时 |
+| `INVALID_SECONDS` | 狼人杀：倒计时不在 10~600 秒 |
+| `BOARD_UNAVAILABLE` | 狼人杀：不支持该人数/板子 |
+| `BOARD_SIZE_MISMATCH` | 狼人杀：指定板子人数与实际玩家数不符 |
+| `GAME_FINISHED` | 狼人杀：本局已结束，需重新开始 |
 | `INTERNAL_ERROR` | 服务器内部错误 |
 
 ## 断线重连
@@ -154,6 +239,6 @@
 - `request(type, payload, { timeout, expectRoomId })`：`expectRoomId` 非空时，只有 `payload.roomId` 相同的 `state` 才会被当作本次请求的结果；`room.create` 不需要传。
 - `error` 只按 `seq` 匹配到对应请求；页面通过 `onMessage` 统一 toast 服务端业务错误，请求 `catch` 里只提示连接/超时等本地错误，避免重复弹窗。
 
-## 后续计划（M2）
+## 后续计划（M3）
 
-`truth`（真心话大冒险）、`werewolf`（狼人杀发身份 + 倒计时）等玩法将复用同一套房间与 `state` 广播机制，新增玩法只需在 `server/games/` 下实现对应状态机并在 `RoomManager` 中注册。
+`werewolf` 目前只做发身份、阶段推进与计时；线上投票统计、谁是卧底、你画我猜、海龟汤等玩法将复用同一套房间与 `state` 广播机制：新增玩法只需在 `server/games/` 下实现 `start_game / apply_action / public_snapshot` 并在 `room_manager.GAME_MODULES` 中注册。
