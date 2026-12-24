@@ -313,3 +313,46 @@ test('room.applyState 同步房间号，复制和分享使用正确的房间号'
   assert.equal(copied, '123456');
   assert.equal(page.onShareAppMessage().path, '/pages/room/room?roomId=123456');
 });
+
+test('狼人杀自由发牌校验身份牌总数并发送自定义牌堆', () => {
+  const page = instantiate(roomDef);
+  page.onLoad({ roomId: '123456' });
+  const state = makeState({
+    gameType: 'werewolf',
+    you: { playerId: 'p_host', isHost: true, token: 't' },
+  });
+  state.players[1].ready = true;
+  page.applyState(state);
+  assert.equal(page.data.roleMode, 'custom');
+  assert.equal(page.data.roleTarget, 1);
+  assert.equal(page.data.canStart, false);
+  page.onHostParticipates({ detail: { value: true } });
+  assert.equal(page.data.roleTarget, 2);
+  assert.equal(page.data.canStart, true);
+  page.onRoleInput({ currentTarget: { dataset: { index: 0, field: 'name' } }, detail: { value: '猎人' } });
+  page.onRoleInput({ currentTarget: { dataset: { index: 1, field: 'name' } }, detail: { value: '守卫' } });
+  const sent = [];
+  const original = ws.send;
+  ws.send = (type, payload) => { sent.push({ type, payload }); return Promise.resolve(); };
+  try { page.onStartTap(); } finally { ws.send = original; }
+  assert.deepEqual(sent, [{ type: 'game.start', payload: { hostParticipates: true, roleConfig: [{ name: '猎人', count: 1 }, { name: '守卫', count: 1 }] } }]);
+});
+
+test('狼人杀角色支持添加、删除、模板与重复名称校验', () => {
+  const page = instantiate(roomDef);
+  page.onLoad({ roomId: '123456' });
+  page.applyState(makeState({
+    gameType: 'werewolf',
+    you: { playerId: 'p_host', isHost: true, token: 't' },
+  }));
+  page.onAddRole();
+  assert.equal(page.data.roleRows.length, 3);
+  page.onRemoveRole({ currentTarget: { dataset: { index: 2 } } });
+  assert.equal(page.data.roleRows.length, 2);
+  page.onRolePreset({ currentTarget: { dataset: { size: 8 } } });
+  assert.equal(page.data.roleTotal, 8);
+  page.onRoleInput({ currentTarget: { dataset: { index: 1, field: 'name' } }, detail: { value: '狼人' } });
+  assert.match(page.data.roleError, /相同身份/);
+  page.onRoleModeTap({ currentTarget: { dataset: { mode: 'classic' } } });
+  assert.match(page.data.roleError, /经典规则/);
+});

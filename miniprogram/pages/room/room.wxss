@@ -101,3 +101,26 @@
   font-size: 24rpx;
   text-align: center;
 }
+
+.setup-count { color: #68717d; font-size: 26rpx; }
+.mode-row { display: flex; gap: 12rpx; margin: 12rpx 0 20rpx; }
+.mode-chip { flex: 1; padding: 14rpx 10rpx; text-align: center; border-radius: 12rpx; background: #f3f5f8; color: #526071; font-size: 26rpx; }
+.mode-active { color: #2458d8; background: #eef3ff; font-weight: 600; box-shadow: inset 0 0 0 1rpx #2f6bff; }
+.host-option { display: flex; align-items: center; justify-content: space-between; padding: 12rpx 0 22rpx; border-bottom: 1rpx solid #edf0f4; }
+.setup-label { font-weight: 600; color: #20242a; font-size: 28rpx; }
+.setup-tip { margin-top: 8rpx; line-height: 1.5; color: #707985; font-size: 24rpx; }
+.setup-presets { margin-top: 20rpx; }
+.role-table-head { display: flex; color: #68717d; font-size: 24rpx; margin: 8rpx 0; }
+.role-table-head text:first-child { flex: 1; }
+.role-table-head text:last-child { width: 220rpx; }
+.setup-role-row { display: flex; align-items: center; gap: 10rpx; margin-bottom: 14rpx; }
+.role-input { padding: 15rpx 14rpx; border-radius: 10rpx; background: #f3f5f8; font-size: 28rpx; min-width: 0; }
+.role-name-input { flex: 1; }
+.role-count-input { width: 70rpx; text-align: center; }
+.role-remove { margin: 0; padding: 0 12rpx; color: #b94b3d; background: none; line-height: 64rpx; font-size: 24rpx; }
+.role-remove::after { border: none; }
+.role-add { margin: 12rpx 0 20rpx; }
+.setup-progress { font-size: 28rpx; font-weight: 600; }
+.setup-invalid, .setup-error { color: #b94b3d; }
+.setup-valid { color: #168352; }
+.setup-error { margin-top: 12rpx; font-size: 24rpx; }

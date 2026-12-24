@@ -384,3 +384,36 @@ test('truth / werewolf 断线时解除发送锁定', () => {
     assert.equal(page.data.sending, false);
   }
 });
+
+test('参与发牌的房主只显示自己的身份，自由模式默认收起辅助流程', () => {
+  const page = instantiate(werewolfDef);
+  page.roomId = '654321';
+  page.applyState(makeWerewolfState(true, {
+    mode: 'custom', hostParticipates: true, canSeeAll: false,
+    yourRole: 'custom_1', yourRoleName: '猎人', yourRoleHint: '按约定规则进行',
+  }));
+  assert.equal(page.data.yourRoleName, '猎人');
+  assert.equal(page.data.canSeeAll, false);
+  assert.equal(page.data.roleView.length, 0);
+  assert.equal(page.data.showFlow, false);
+  page.onToggleFlow();
+  assert.equal(page.data.showFlow, true);
+});
+
+test('自由发牌允许房主结束或收回身份并重新配置', () => {
+  reset();
+  const page = instantiate(werewolfDef);
+  page.roomId = '654321';
+  page.onFinishTap();
+  page.data.sending = false;
+  page.onResetTap();
+  assert.deepEqual(sent, [
+    { type: 'game.action', payload: { action: 'round.finish' } },
+    { type: 'game.action', payload: { action: 'round.reset' } },
+  ]);
+  let back = 0;
+  page.onBackTap = () => { back += 1; };
+  page.applyState({ phase: 'waiting' });
+  assert.equal(back, 1);
+  assert.equal(page.data.yourRoleName, '');
+});

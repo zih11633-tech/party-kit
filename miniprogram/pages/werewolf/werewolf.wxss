@@ -61,7 +61,9 @@
   color: #20242a;
   font-size: 72rpx;
   font-weight: 700;
-  letter-spacing: 8rpx;
+  letter-spacing: 2rpx;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 
 .role-hint {
@@ -233,3 +235,5 @@
   background: #f6f7f9;
   border-radius: 999rpx;
 }
+
+.role-tag { max-width: 60%; overflow-wrap: anywhere; }

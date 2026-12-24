@@ -31,6 +31,12 @@ Page({
     round: 1,
     boardSize: 0,
     winner: null,
+    customMode: false,
+    hostParticipates: false,
+    canSeeAll: false,
+    finished: false,
+    showFlow: true,
+    voteView: [],
     winnerName: '',
     isHost: false,
     myPlayerId: '',
@@ -56,6 +62,7 @@ Page({
     this.tickHandle = null;
     this.timer = null;
     this.serverOffset = 0;
+    this.returningToRoom = false;
   },
 
   onShow() {
@@ -131,11 +138,23 @@ Page({
   },
 
   applyState(state) {
+    if (state.phase === 'waiting') {
+      this.timer = null;
+      this.setData({ yourRoleName: '', yourRoleHint: '', roleView: [], voteView: [], sending: false });
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        this.onBackTap();
+      }
+      return;
+    }
     const game = state.game || {};
     const players = state.players || [];
     const isHost = !!(state.you && state.you.isHost);
     const phase = game.phase || state.phase || 'night';
-    const roles = game.roles || [];
+    const customMode = game.mode === 'custom';
+    const hostParticipates = !!game.hostParticipates;
+    const canSeeAll = isHost && !hostParticipates && game.canSeeAll !== false;
+    const roles = canSeeAll ? (game.roles || []) : [];
     const aliveIds = game.aliveIds || [];
 
     const roleView = roles.map((item) => ({
@@ -146,6 +165,10 @@ Page({
       alive: aliveIds.indexOf(item.playerId) >= 0,
     }));
 
+    const voteView = (isHost ? aliveIds : []).map(id => ({
+      playerId: id,
+      nickname: findName(players, id) || '玩家',
+    }));
     const eliminatedView = (game.eliminated || []).map((id, index) => ({
       key: `${index}-${id}`,
       playerId: id,
@@ -161,6 +184,12 @@ Page({
 
     this.setData({
       phase,
+      customMode,
+      hostParticipates,
+      canSeeAll,
+      finished: phase === 'finished',
+      showFlow: customMode === this.data.customMode ? this.data.showFlow : !customMode,
+      voteView,
       phaseName: game.phaseName || PHASE_NAMES[phase] || phase,
       round: game.round || 1,
       boardSize: game.boardSize || 0,
@@ -249,7 +278,7 @@ Page({
 
   onVoteOut(e) {
     const targetId = e.currentTarget.dataset.id;
-    const target = this.data.roleView.find((item) => item.playerId === targetId);
+    const target = this.data.voteView.find((item) => item.playerId === targetId);
     const name = target ? target.nickname : '该玩家';
     wx.showModal({
       title: '确认放逐',
@@ -267,6 +296,26 @@ Page({
       success: (res) => {
         if (res.confirm) this.sendAction('vote.result', { targetId: null });
       },
+    });
+  },
+
+  onToggleFlow() {
+    this.setData({ showFlow: !this.data.showFlow });
+  },
+
+  onFinishTap() {
+    wx.showModal({
+      title: '结束本局',
+      content: '结束本局后可以重新发牌或调整身份配置。',
+      success: res => { if (res.confirm) this.sendAction('round.finish'); },
+    });
+  },
+
+  onResetTap() {
+    wx.showModal({
+      title: '调整身份配置',
+      content: '会收回当前身份牌，所有人返回房间，重新准备后可以再次发牌。',
+      success: res => { if (res.confirm) this.sendAction('round.reset'); },
     });
   },
 

@@ -26,7 +26,8 @@
 - [x] M2：真心话大冒险（内置 40 题题库、不重复抽题、房间内自定义题）
 - [x] M2：狼人杀助手（主持人发身份、玩家只看自己身份、阶段推进、发言/投票倒计时）
 - [x] M2：小程序大厅开放两个新玩法，房间页按玩法动态进入对应对局页
-- [x] 自动化测试 76 项通过：后端 pytest 53 项 + 小程序端 Node 测试 23 项
+- [x] M2 狼人杀自由发牌：身份名称与数量自定义，房主可参与，最多 24 名房间成员，保留经典模式与辅助计时。
+- [x] 自动化测试 104 项通过：后端 pytest 75 项 + 小程序端 Node 测试 29 项
 - [ ] **待人工确认**：微信开发者工具 / 真机联调（M1 见 `docs/M1_ACCEPTANCE.md`，M2 见 `docs/M2_ACCEPTANCE.md`）
 - [ ] **待用户操作**：注册个人主体小程序并将真实 AppID 写入 `miniprogram/project.config.json`
 
@@ -66,7 +67,7 @@ WebSocket 地址：`ws://127.0.0.1:8000/ws`。发送以下 JSON 可验证心跳�
 
 ## 运行测试
 
-后端（Python，53 项）：
+后端（Python，75 项）：
 
 ```powershell
 conda activate zyj_DL_gpu
@@ -74,7 +75,7 @@ pip install -r server/requirements-dev.txt
 python -m pytest server/tests -q
 ```
 
-小程序端逻辑（Node.js 18+，23 项，使用模拟的微信环境）：
+小程序端逻辑（Node.js 18+，29 项，使用模拟的微信环境）：
 
 ```powershell
 node --test tests/miniprogram/ws.test.js tests/miniprogram/pages.test.js tests/miniprogram/m2pages.test.js
@@ -117,7 +118,7 @@ party-kit/
 4. 成员点「准备」后，房主点「开始游戏」，自动进入对应对局页：
    - 数字炸弹：轮流猜数，猜中炸弹者输；
    - 真心话大冒险：任意玩家抽真心话/大冒险/随机，可加房间内自定义题；
-   - 狼人杀助手：房主是主持人，其余 6~8 人分身份；主持人推进阶段、开倒计时、录入投票结果。
+   - 狼人杀助手：房主配置任意身份及数量（房间最多 24 人），可选择自己也参与发牌，随机私密发放；自由模式不限制阵营/胜负，经典规则和辅助计时可选。
 5. 真机调试时把 `miniprogram/utils/config.js` 的 `WS_URL` 改成电脑局域网 IP（`ws://192.168.x.x:8000/ws`），手机与电脑连同一 WiFi。
 6. 逐项验收清单见 [`docs/M1_ACCEPTANCE.md`](docs/M1_ACCEPTANCE.md) 与 [`docs/M2_ACCEPTANCE.md`](docs/M2_ACCEPTANCE.md)。
 

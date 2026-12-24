@@ -17,6 +17,7 @@ from fastapi import WebSocket
 from .games import bomb, truth, werewolf
 
 MAX_PLAYERS = 9
+WEREWOLF_MAX_ROOM_PLAYERS = werewolf.MAX_ROLE_PLAYERS
 ROOM_ID_LENGTH = 6
 ROOM_TTL_SECONDS = 2 * 3600
 NICKNAME_MAX_LENGTH = 12
@@ -58,6 +59,7 @@ class Room:
     players: list[Player] = field(default_factory=list)
     phase: str = "waiting"
     game: dict[str, Any] = field(default_factory=dict)
+    werewolf_setup: dict[str, Any] | None = None
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -149,6 +151,8 @@ class RoomManager:
                 }
                 for p in room.players
             ],
+            **({"roleSetup": room.werewolf_setup, "maxPlayers": WEREWOLF_MAX_ROOM_PLAYERS} if
+               room.game_type == "werewolf" and player.player_id == room.host_id else {}),
             "game": (
                 GAME_MODULES[room.game_type].public_snapshot(
                     room.game,
@@ -263,7 +267,8 @@ class RoomManager:
                 raise RoomError("ROOM_PLAYING", "房间正在游戏中，暂时无法加入")
             if room.phase == FINISHED_PHASE:
                 raise RoomError("ROOM_FINISHED", "本局已结束，请等待房主开始新一局")
-            if len(room.players) >= MAX_PLAYERS:
+            capacity = WEREWOLF_MAX_ROOM_PLAYERS if room.game_type == "werewolf" else MAX_PLAYERS
+            if len(room.players) >= capacity:
                 raise RoomError("ROOM_FULL", "房间人数已满")
             if clean_nickname is None:
                 raise RoomError("INVALID_NICKNAME", "昵称不能为空")
@@ -386,7 +391,11 @@ class RoomManager:
             module = GAME_MODULES[room.game_type]
             # 真心话的公开协议只接受 game.start {}；不能通过客户端替换题库。
             config = {} if room.game_type == "truth" else payload
+            if room.game_type == "werewolf" and not config and room.werewolf_setup is not None:
+                config = room.werewolf_setup
             room.game = module.start_game(room.player_ids(), room.host_id, config)
+            if room.game_type == "werewolf":
+                room.werewolf_setup = room.game["setup"]
             # 各玩法可自定义初始阶段（狼人杀为 night），其余默认 playing
             room.phase = room.game.get("phase") or "playing"
             room.updated_at = time.time()
@@ -397,6 +406,18 @@ class RoomManager:
     ) -> None:
         async with self._lock:
             room, player = self._session(websocket)
+            if room.game_type == "werewolf" and action == "round.reset":
+                if player.player_id != room.host_id:
+                    raise RoomError("NOT_HOST", "只有房主可以重新配置身份")
+                if not room.game:
+                    raise RoomError("GAME_NOT_PLAYING", "尚未发牌")
+                room.phase = "waiting"
+                room.game = {}
+                for member in room.players:
+                    member.ready = member.player_id == room.host_id
+                room.updated_at = time.time()
+                await self._broadcast_state(room, websocket, seq)
+                return
             if room.phase not in IN_GAME_PHASES or not room.game:
                 raise RoomError("GAME_NOT_PLAYING", "当前没有进行中的游戏")
             if not isinstance(action, str):

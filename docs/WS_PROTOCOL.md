@@ -38,8 +38,8 @@
 ### 房间号与人数
 
 - 房间号为 6 位数字，由服务端生成。
-- 单房间最多 9 名玩家（狼人杀 8 人局 + 1 名主持人）。
-- 至少 2 名玩家、且所有非房主玩家都已准备，房主才能开始游戏（狼人杀另有 6~8 名非房主玩家的要求）。
+- 数字炸弹、真心话大冒险单房间最多 9 名成员；狼人杀身份分发房间最多 24 名成员（含房主）。
+- 至少 2 名玩家、且所有非房主玩家都已准备，房主才能开始游戏。狼人杀自由发牌要求身份牌总数等于参与人数；仅选择经典规则时限制 6~8 名参与者。
 
 ## 服务端 → 客户端
 
@@ -136,25 +136,34 @@
 
 ## 狼人杀助手（`gameType: "werewolf"`）
 
-定位是线下面对面的主持人助手：**房主是主持人（上帝），不参与身份分配**；其余玩家随机分配身份。
+定位为**自由身份分发**，默认不绑定传统狼人杀阵营与胜负规则；阶段、计时、放逐是可选辅助。
 
-- 开局：房主 `game.start {}` 或 `game.start { "boardSize": 6 }`；`boardSize` 缺省时取房间内非房主玩家数。
-- 板子：6 人 = 2 狼人 + 预言家 + 女巫 + 2 平民；7 人 = 2 狼人 + 预言家 + 女巫 + 3 平民；8 人 = 3 狼人 + 预言家 + 女巫 + 3 平民。
-- 阶段（写入房间 `phase` 与 `game.phase`）：`night`（夜晚）→ `day`（白天发言）→ `voting`（投票）→ 淘汰结算 → 下一轮 `night`，或 `finished`。阶段切换会清空上一阶段的倒计时。
-- 胜负：存活狼人 = 0 → 好人胜（`winner: "villager"`）；存活狼人 ≥ 存活好人 → 狼人胜（`winner: "werewolf"`）。
+- 房主自由配置牌堆，例如两人都参与：
+  `game.start { "hostParticipates": true, "roleConfig": [{"name":"猎人","count":1},{"name":"守卫","count":1}] }`。
+  每种身份名 1~16 字（首尾空格去除，重复名称拒绝），数量 1~24 的整数；总牌数必须等于参与人数。服务端洗牌，按每位参与者随机发一张，配置仅在本房间内有效。
+- `hostParticipates` 缺省为 false（房主是独立主持人，不领牌，可查看全场身份）；true 时房主也领一张，和其他玩家一样只看到自己的身份。
+- 不传 `roleConfig` 进入经典规则（旧客户端兼容），例如 `game.start {"hostParticipates":false,"boardSize":6}`；`boardSize` 缺省取实际参与人数。经典 6 人 = 2 狼人 + 预言家 + 女巫 + 2 平民；7 人 = 2 狼人 + 预言家 + 女巫 + 3 平民；8 人 = 3 狼人 + 预言家 + 女巫 + 3 平民。
+- 阶段（写入房间 `phase` 与 `game.phase`）：`night`（夜晚）→ `day`（白天发言）→ `voting`（投票）→ 淘汰结算 → 下一轮 `night`，或 `finished`。阶段切换清空倒计时。自由发牌可以忽略阶段，直接线下游玩。
+- 仅经典规则自动判断胜负：存活狼人 = 0 → 好人胜；存活狼人 ≥ 存活好人 → 狼人胜。自由发牌不推断自定义身份所属阵营，由房主手动结束。
+- 结算后 `game.start {}` 使用本房间上次已验证的配置重新发牌；人数不符则报错，房主可通过 `round.reset` 返回等待阶段、修改配置并允许新玩家加入。
 
 | `game.action` 的 `action` | payload | 说明 |
 |---|---|---|
 | `phase.next` | `{}` | 主持人：`night → day`、`day → voting`；`voting` 阶段需用 `vote.result` |
 | `vote.result` | `{ "targetId": "p_xxx" }` 或 `{ "targetId": null }` | 主持人：放逐一名存活玩家或宣布本轮无人出局；随后进入下一夜或结算 |
 | `timer.start` | `{ "seconds": 60 }` | 主持人：开始倒计时（10~600 秒） |
-| `timer.pause` / `timer.resume` / `timer.clear` | `{}` | 主持人：暂停 / 继续 / 清除倒计时 |
+| `timer.pause` / `timer.resume` / `timer.clear` | `{}` | 房主：暂停 / 继续 / 清除倒计时 |
+| `round.finish` | `{}` | 房主：手动结算，不强制指定胜负 |
+| `round.reset` | `{}` | 房主：收回全部身份，清空本局状态并返回 waiting，非房主重新准备；进行中或结算均可调用 |
 
 `game` 快照（**按视角不同**）：
 
 ```json
 {
   "boardSize": 6,
+  "mode": "classic",
+  "hostParticipates": false,
+  "canSeeAll": false,
   "phase": "day",
   "phaseName": "白天发言",
   "round": 1,
@@ -167,17 +176,15 @@
   "timer": { "running": true, "totalSeconds": 60, "remainingMs": 45000, "endsAt": 1766563260000, "serverNow": 1766563215000 },
   "yourRole": "seer",
   "yourRoleName": "预言家",
-  "yourRoleHint": "每晚可以查验一名玩家的身份",
-  "roles": [{ "playerId": "p1", "role": "werewolf", "roleName": "狼人" }],
-  "roleCounts": { "werewolf": 2, "seer": 1, "witch": 1, "villager": 2 }
+  "yourRoleHint": "每晚可以查验一名玩家的身份"
 }
 ```
 
-- `yourRole` / `yourRoleName` / `yourRoleHint`：玩家视角为自己的身份；主持人恒为 `null`。
-- `roles` / `roleCounts`：**只发给主持人**，玩家视角不会出现这两个字段。
+- `yourRole` / `yourRoleName` / `yourRoleHint`：参与者视角为自己的身份；只有不参与发牌的独立主持人恒为 `null`。自由身份的内部 ID 为 custom_1 等，展示使用 yourRoleName。
+- `roles` / `roleCounts`：**只发给不参与发牌的独立主持人**，其他视角（含参与发牌的房主）不会出现这两个字段。房间快照的 roleSetup 只发给房主，是上次牌堆配置，不含具体身份与玩家对应关系。
 - `timer`：`remainingMs` 为服务端计算的剩余毫秒；运行时客户端用 `endsAt - (本地时间 + (serverNow - 收到时本地时间))` 每秒刷新，暂停时 `endsAt` 为 `null`、`remainingMs` 为冻结值。
 - 已出局玩家仍能看到自己的身份牌，但不在 `aliveIds` 中。
-- 中途离开的玩家：其身份保留在 `roles` 记录中（主持人视角昵称显示为“已离开”）；主持人主动离开时优先转移给首位在线玩家，并同步更新 `game.hostId`；主动离场者与升任主持人者退出存活名单、不可再参与投票，身份保留在历史总览。若触发胜负条件则立即结算。普通断线仍保留座位和身份。
+- 中途离开的玩家：其身份保留在 `roles` 记录中（主持人视角昵称显示为“已离开”）；主持人主动离开时优先转移给首位在线玩家，并同步更新 `game.hostId`；主动离场者退出存活名单；独立主持人模式中接任主持人者也退出存活名单，参与发牌模式下接任房主仍保持自身身份与隐私。只有经典规则触发胜负条件时自动结算。普通断线仍保留座位和身份。
 
 ## 错误码
 
@@ -215,6 +222,12 @@
 | `TARGET_ELIMINATED` | 狼人杀：该玩家已经出局 |
 | `NO_TIMER` | 狼人杀：没有可暂停/继续的倒计时 |
 | `INVALID_SECONDS` | 狼人杀：倒计时不在 10~600 秒 |
+| `INVALID_ROLE_CONFIG` | 自由发牌：牌堆配置为空或格式非法 |
+| `INVALID_ROLE_NAME` | 自由发牌：身份名称长度非法 |
+| `INVALID_ROLE_COUNT` | 自由发牌：身份数量不是 1~24 整数 |
+| `DUPLICATE_ROLE` | 自由发牌：身份名称重复 |
+| `ROLE_COUNT_MISMATCH` | 自由发牌：牌数与参与人数不符或超过 24 |
+| `INVALID_HOST_MODE` | 房主参与选项不是布尔值 |
 | `BOARD_UNAVAILABLE` | 狼人杀：不支持该人数/板子 |
 | `BOARD_SIZE_MISMATCH` | 狼人杀：指定板子人数与实际玩家数不符 |
 | `GAME_FINISHED` | 狼人杀：本局已结束，需重新开始 |

@@ -737,3 +737,104 @@ def test_truth_restarts_and_resets_deck_for_all_players(client):
         assert a["game"]["customCount"] == a["game"]["historyCount"] == 0
         for kind in ("truth", "dare"):
             assert a["game"]["counts"][kind]["total"] == a["game"]["counts"][kind]["remaining"] == 20
+
+
+def test_custom_werewolf_deal_rejoin_finish_and_reset(client):
+    with client.websocket_connect("/ws") as host, client.websocket_connect("/ws") as guest:
+        send_create_game(host, "werewolf")
+        state = recv_state(host)
+        room_id = state["roomId"]
+        send_join(guest, room_id)
+        recv_state(host)
+        guest_state = recv_state(guest)
+        guest.send_json({"type": "player.ready", "seq": 3, "payload": {"ready": True}})
+        recv_state(host)
+        recv_state(guest)
+        config = {"hostParticipates": True, "roleConfig": [{"name": "猎人", "count": 1}, {"name": "守卫", "count": 1}]}
+        guest.send_json({"type": "game.start", "seq": 4, "payload": config})
+        assert recv_error(guest)["code"] == "NOT_HOST"
+        host.send_json({"type": "game.start", "seq": 5, "payload": config})
+        a, b = recv_state(host), recv_state(guest)
+        assert {a["game"]["yourRoleName"], b["game"]["yourRoleName"]} == {"猎人", "守卫"}
+        assert "roles" not in a["game"] and "roles" not in b["game"]
+        assert "roleSetup" not in b
+        send_join(guest, room_id, nickname="", token=guest_state["you"]["token"])
+        recv_state(host)
+        restored = recv_state(guest)
+        assert restored["game"]["yourRoleName"] == b["game"]["yourRoleName"]
+        guest.send_json({"type": "game.action", "seq": 6, "payload": {"action": "round.reset"}})
+        assert recv_error(guest)["code"] == "NOT_HOST"
+        host.send_json({"type": "game.action", "seq": 7, "payload": {"action": "round.finish"}})
+        a, b = recv_state(host), recv_state(guest)
+        assert a["phase"] == b["phase"] == "finished"
+        assert a["game"]["winner"] is None
+        host.send_json({"type": "game.action", "seq": 8, "payload": {"action": "round.reset"}})
+        a, b = recv_state(host), recv_state(guest)
+        assert a["phase"] == b["phase"] == "waiting"
+        assert a["game"] is b["game"] is None
+        assert a["roleSetup"] == config
+        assert a["players"][1]["ready"] is False
+        with client.websocket_connect("/ws") as another:
+            send_join(another, room_id, nickname="新玩家")
+            assert len(recv_state(host)["players"]) == 3
+            recv_state(guest)
+            recv_state(another)
+
+
+def test_werewolf_room_supports_24_members_and_rejects_25th(client):
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        host = stack.enter_context(client.websocket_connect("/ws"))
+        send_create_game(host, "werewolf")
+        state = recv_state(host)
+        clients = [host]
+        assert state["maxPlayers"] == 24
+        for index in range(1, 24):
+            guest = stack.enter_context(client.websocket_connect("/ws"))
+            send_join(guest, state["roomId"], nickname=f"玩家{index}")
+            clients.append(guest)
+            states = [recv_state(ws) for ws in clients]
+            assert len(states[0]["players"]) == index + 1
+        extra = stack.enter_context(client.websocket_connect("/ws"))
+        send_join(extra, state["roomId"], nickname="多出的玩家")
+        assert recv_error(extra)["code"] == "ROOM_FULL"
+        for guest in clients[1:]:
+            guest.send_json({"type": "player.ready", "seq": 3, "payload": {"ready": True}})
+            for member in clients:
+                recv_state(member)
+        host.send_json({"type": "game.start", "seq": 4, "payload": {
+            "hostParticipates": True,
+            "roleConfig": [{"name": "猎人", "count": 12}, {"name": "守卫", "count": 12}],
+        }})
+        from collections import Counter
+        games = [recv_state(member)["game"] for member in clients]
+        assert Counter(game["yourRoleName"] for game in games) == {"猎人": 12, "守卫": 12}
+        assert all("roles" not in game for game in games)
+
+
+def test_custom_role_survives_new_socket_reconnect(client):
+    with client.websocket_connect("/ws") as host:
+        send_create_game(host, "werewolf")
+        room = recv_state(host)
+        with client.websocket_connect("/ws") as guest:
+            send_join(guest, room["roomId"])
+            recv_state(host)
+            seat = recv_state(guest)["you"]
+            guest.send_json({"type": "player.ready", "seq": 3, "payload": {"ready": True}})
+            recv_state(host)
+            recv_state(guest)
+            host.send_json({"type": "game.start", "seq": 4, "payload": {
+                "roleConfig": [{"name": "自定义侦探", "count": 1}],
+            }})
+            recv_state(host)
+            assert recv_state(guest)["game"]["yourRoleName"] == "自定义侦探"
+        offline = recv_state(host)
+        assert not offline["players"][1]["online"]
+        with client.websocket_connect("/ws") as resumed:
+            send_join(resumed, room["roomId"], nickname="", token=seat["token"])
+            recv_state(host)
+            after = recv_state(resumed)
+            assert after["you"] == seat
+            assert after["game"]["yourRoleName"] == "自定义侦探"
+            assert "roles" not in after["game"]

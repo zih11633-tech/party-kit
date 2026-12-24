@@ -4,7 +4,7 @@
   1. 终端 A：python -m uvicorn server.main:app --port 8010
   2. 终端 B：python scripts/smoke_m2.py [ws://127.0.0.1:8010/ws]
 
-覆盖：真心话大冒险（抽题不重复 + 自定义题）与狼人杀助手（主持人发身份 + 玩家视角隔离 + 阶段/计时/放逐）。
+覆盖：真心话大冒险（抽题不重复 + 自定义题）与狼人杀助手（经典/自由发牌、参与房主视角隔离、阶段/计时/放逐与重置）。
 """
 
 from __future__ import annotations
@@ -181,9 +181,40 @@ async def smoke_werewolf() -> None:
         await ws.close()
 
 
+async def smoke_custom_roles() -> None:
+    async with websockets.connect(URL) as host_ws, websockets.connect(URL) as guest_ws:
+        host, guest = Client(host_ws, "host"), Client(guest_ws, "guest")
+        clients = [host, guest]
+        await host.send("room.create", {"nickname": "房主", "gameType": "werewolf"})
+        state = await host.recv_state()
+        await guest.send("room.join", {"roomId": state["roomId"], "nickname": "玩家"})
+        await drain(clients)
+        await guest.send("player.ready", {"ready": True})
+        await drain(clients)
+        await host.send("game.start", {"hostParticipates": True, "roleConfig": [
+            {"name": "猎人", "count": 1}, {"name": "守卫", "count": 1},
+        ]})
+        states = await drain(clients)
+        assert {s["game"]["yourRoleName"] for s in states.values()} == {"猎人", "守卫"}
+        assert all("roles" not in s["game"] for s in states.values())
+        print("[custom 1] 两人自由发牌成功，参与房主也不知道其他身份")
+        await host.send("game.action", {"action": "round.finish"})
+        states = await drain(clients)
+        assert all(s["phase"] == "finished" and s["game"]["winner"] is None for s in states.values())
+        await host.send("game.start", {})
+        states = await drain(clients)
+        assert {s["game"]["yourRoleName"] for s in states.values()} == {"猎人", "守卫"}
+        print("[custom 2] 手动结束后按原配置再次发牌成功")
+        await host.send("game.action", {"action": "round.reset"})
+        states = await drain(clients)
+        assert all(s["phase"] == "waiting" and s["game"] is None for s in states.values())
+        print("[custom 3] 收回身份、返回房间、重新配置成功")
+
+
 async def main() -> None:
     await smoke_truth()
     await smoke_werewolf()
+    await smoke_custom_roles()
     print("SMOKE M2 OK")
 
 

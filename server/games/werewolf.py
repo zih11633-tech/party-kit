@@ -1,8 +1,8 @@
-"""狼人杀主持人助手：发身份 + 阶段切换 + 发言/投票倒计时。
+"""狼人杀身份分发助手：自由角色牌堆、可选经典规则、主持辅助。
 
 定位是线下面对面游玩的辅助工具：
-- 房主担任主持人（上帝），不参与身份分配；其余玩家随机分配身份。
-- 每名玩家只能看到自己的身份；主持人可看到全场身份。
+- 房主可选参与发牌；参与时与其他玩家一样只看到自己的身份。
+- 独立主持人才可看到全场身份。自由牌堆不自动判断胜负。
 - 流程由主持人推进：夜晚 → 白天发言 → 投票 → （淘汰结算）→ 下一轮夜晚 / 结算。
 - 倒计时由服务端记录截止时间，客户端按剩余毫秒渲染，暂停/继续状态全员同步。
 - 不做聊天、语音与线上投票，投票结果由主持人现场收集后录入。
@@ -43,6 +43,8 @@ BOARDS: dict[int, list[str]] = {
 }
 BOARD_MIN = min(BOARDS)
 BOARD_MAX = max(BOARDS)
+MAX_ROLE_PLAYERS = 24
+MAX_ROLE_NAME_LENGTH = 16
 PHASE_NAMES = {
     "night": "夜晚",
     "day": "白天发言",
@@ -74,43 +76,82 @@ def _set_phase(game: dict[str, Any], phase: str) -> None:
     game["timer"] = None
 
 
+def _custom_deck(raw: Any, count: int) -> tuple[list[str], dict[str, str], list[dict[str, Any]]]:
+    """只接受名称、正整数数量。返回牌堆、独立身份字典和规范化配置。"""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_ROLE_PLAYERS:
+        raise GameError("INVALID_ROLE_CONFIG", "请至少配置一种身份，最多 24 种")
+    roles: list[str] = []
+    names: dict[str, str] = {}
+    cleaned: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise GameError("INVALID_ROLE_CONFIG", "身份配置格式有误")
+        name = item.get("name")
+        amount = item.get("count")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_ROLE_NAME_LENGTH:
+            raise GameError("INVALID_ROLE_NAME", "身份名称需要 1~16 个字")
+        name = name.strip()
+        if name.casefold() in seen:
+            raise GameError("DUPLICATE_ROLE", "相同身份请合并数量，不要重复添加")
+        if isinstance(amount, bool) or not isinstance(amount, int) or not 1 <= amount <= MAX_ROLE_PLAYERS:
+            raise GameError("INVALID_ROLE_COUNT", "身份数量需要是 1~24 的整数")
+        if len(roles) + amount > MAX_ROLE_PLAYERS:
+            raise GameError("ROLE_COUNT_MISMATCH", "身份总数不能超过 24")
+        seen.add(name.casefold())
+        key = f"custom_{len(names) + 1}"
+        names[key] = name
+        roles.extend([key] * amount)
+        cleaned.append({"name": name, "count": amount})
+    if len(roles) != count:
+        raise GameError("ROLE_COUNT_MISMATCH", f"已配置 {len(roles)} 张身份牌，需要 {count} 张")
+    return roles, names, cleaned
+
+
 def start_game(
     player_ids: list[str],
     host_id: str,
     config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """发身份并进入夜晚。房主是主持人，不分配身份。"""
+    """随机发牌；自由模式仅校验牌数，不限制角色阵营。"""
     config = config or {}
-    role_players = [pid for pid in player_ids if pid != host_id]
+    host_participates = config.get("hostParticipates", False)
+    if not isinstance(host_participates, bool):
+        raise GameError("INVALID_HOST_MODE", "房主参与选项必须为布尔值")
+    role_players = [pid for pid in player_ids if host_participates or pid != host_id]
     count = len(role_players)
-    if count < BOARD_MIN:
-        raise GameError(
-            "NEED_MORE_PLAYERS",
-            f"狼人杀需要 {BOARD_MIN}~{BOARD_MAX} 名玩家（不含主持人），当前 {count} 名",
-        )
-    board_size = config.get("boardSize")
-    if board_size is None:
-        board_size = count
-    if (
-        isinstance(board_size, bool)
-        or not isinstance(board_size, int)
-        or board_size not in BOARDS
-    ):
-        raise GameError(
-            "BOARD_UNAVAILABLE",
-            f"支持 {BOARD_MIN}~{BOARD_MAX} 人局（不含主持人），当前 {count} 名玩家",
-        )
-    if count != board_size:
-        raise GameError(
-            "BOARD_SIZE_MISMATCH",
-            f"{board_size} 人局需要 {board_size} 名玩家（不含主持人），当前 {count} 名",
-        )
-    roles = list(BOARDS[board_size])
-    random.shuffle(roles)
+    if not 1 <= count <= MAX_ROLE_PLAYERS:
+        raise GameError("NEED_MORE_PLAYERS", "身份发牌支持 1~24 名参与者")
+    custom = "roleConfig" in config
+    if custom:
+        roles, role_names, clean_config = _custom_deck(config["roleConfig"], count)
+        setup = {"roleConfig": clean_config, "hostParticipates": host_participates}
+    else:
+        if count < BOARD_MIN:
+            raise GameError(
+                "NEED_MORE_PLAYERS",
+                f"经典狼人杀需要 {BOARD_MIN}~{BOARD_MAX} 名参与者，当前 {count} 名",
+            )
+        board_size = config.get("boardSize", count)
+        if isinstance(board_size, bool) or not isinstance(board_size, int) or board_size not in BOARDS:
+            raise GameError("BOARD_UNAVAILABLE", f"经典牌型支持 {BOARD_MIN}~{BOARD_MAX} 人局")
+        if count != board_size:
+            raise GameError("BOARD_SIZE_MISMATCH", f"{board_size} 人局需要 {board_size} 名参与者，当前 {count} 名")
+        roles = list(BOARDS[board_size])
+        role_names = dict(ROLE_NAMES)
+        setup = {"hostParticipates": host_participates}
+    if custom:
+        random.SystemRandom().shuffle(roles)
+    else:
+        random.shuffle(roles)
     return {
         "hostId": host_id,
+        "hostParticipates": host_participates,
+        "mode": "custom" if custom else "classic",
+        "roleNames": role_names,
+        "setup": setup,
         "phase": "night",
-        "boardSize": board_size,
+        "boardSize": count,
         "rolePlayers": role_players,
         "roles": dict(zip(role_players, roles)),
         "eliminated": [],
@@ -127,6 +168,8 @@ def _alive_ids(game: dict[str, Any]) -> list[str]:
 
 
 def _check_winner(game: dict[str, Any]) -> str | None:
+    if game.get("mode") == "custom":
+        return None
     alive = _alive_ids(game)
     wolves = sum(1 for pid in alive if game["roles"][pid] == "werewolf")
     good = len(alive) - wolves
@@ -142,7 +185,7 @@ def sync_roster(game: dict[str, Any], player_ids: list[str], host_id: str) -> st
     game["hostId"] = host_id
     present = set(player_ids)
     for pid in game["rolePlayers"]:
-        if (pid not in present or pid == host_id) and pid not in game["eliminated"]:
+        if (pid not in present or (pid == host_id and not game.get("hostParticipates"))) and pid not in game["eliminated"]:
             game["eliminated"].append(pid)
     winner = _check_winner(game)
     if winner:
@@ -182,9 +225,13 @@ def apply_action(
 ) -> str:
     """主持人动作：阶段推进、计时器、投票结果。返回新的阶段。"""
     _require_host(game, player_id)
-    if game.get("winner"):
+    if game["phase"] == "finished":
         raise GameError("GAME_FINISHED", "本局已结束，请重新开始")
     phase = game["phase"]
+
+    if action == "round.finish":
+        _set_phase(game, "finished")
+        return "finished"
 
     if action == "phase.next":
         if phase == "night":
@@ -275,9 +322,16 @@ def public_snapshot(
     """按视角生成快照：玩家只看到自己的身份，主持人看到全场身份。"""
     roles: dict[str, str] = game.get("roles", {})
     alive = _alive_ids(game)
-    role = roles.get(viewer_id) if viewer_id and not is_host else None
+    host_participates = bool(game.get("hostParticipates"))
+    can_see_all = is_host and not host_participates
+    custom = game.get("mode") == "custom"
+    role_names = game.get("roleNames", ROLE_NAMES)
+    role = roles.get(viewer_id) if viewer_id and not can_see_all else None
     snapshot: dict[str, Any] = {
         "boardSize": game["boardSize"],
+        "mode": "custom" if custom else "classic",
+        "hostParticipates": host_participates,
+        "canSeeAll": can_see_all,
         "phase": game["phase"],
         "phaseName": PHASE_NAMES.get(game["phase"], game["phase"]),
         "round": game["round"],
@@ -289,15 +343,15 @@ def public_snapshot(
         "aliveIds": alive,
         "timer": _timer_view(game.get("timer")),
         "yourRole": role,
-        "yourRoleName": ROLE_NAMES.get(role) if role else None,
-        "yourRoleHint": ROLE_HINTS.get(role) if role else None,
+        "yourRoleName": role_names.get(role) if role else None,
+        "yourRoleHint": ("请按本桌约定的身份规则进行" if custom else ROLE_HINTS.get(role)) if role else None,
     }
-    if is_host:
+    if can_see_all:
         snapshot["roles"] = [
             {
                 "playerId": pid,
                 "role": roles[pid],
-                "roleName": ROLE_NAMES[roles[pid]],
+                "roleName": role_names[roles[pid]],
             }
             for pid in game.get("rolePlayers", [])
         ]

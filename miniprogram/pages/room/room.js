@@ -15,6 +15,37 @@ const GAME_PAGES = {
 
 // 处于对局中的阶段（狼人杀是 night/day/voting，数字炸弹与真心话是 playing）
 const IN_GAME_PHASES = ['playing', 'night', 'day', 'voting'];
+const ROLE_LIMIT = 24;
+
+function makeRows(roles) {
+  return roles.map((item, index) => ({ id: index + 1, name: item.name, count: item.count }));
+}
+
+function validateRoles(data) {
+  const target = Math.max(0, data.players.length - (data.hostParticipates ? 0 : 1));
+  if (data.roleMode === 'classic') {
+    return { roleTarget: target, roleTotal: target, roleError: target < 6 || target > 8 ? '经典规则需要 6～8 名参与者' : '' };
+  }
+  let total = 0;
+  let error = '';
+  const seen = new Set();
+  for (const row of data.roleRows) {
+    const name = String(row.name || '').trim();
+    const countText = String(row.count).trim();
+    const amount = Number(countText);
+    if (!/^[1-9][0-9]*$/.test(countText) || !Number.isInteger(amount) || amount > ROLE_LIMIT) {
+      error = error || '身份数量需要是 1～24 的整数';
+    } else {
+      total += amount;
+    }
+    if (!name || Array.from(name).length > 16) error = error || '身份名称需要 1～16 个字';
+    if (seen.has(name.toLowerCase())) error = error || '相同身份请合并数量';
+    seen.add(name.toLowerCase());
+  }
+  if (!data.roleRows.length) error = '请至少添加一种身份';
+  if (!error && total !== target) error = '身份牌总数必须等于实际参与人数';
+  return { roleTarget: target, roleTotal: total, roleError: error };
+}
 
 function isInGame(phase) {
   return IN_GAME_PHASES.indexOf(phase) >= 0;
@@ -45,6 +76,14 @@ Page({
     myPlayerId: '',
     myReady: false,
     canStart: false,
+    baseCanStart: false,
+    roleMode: 'custom',
+    hostParticipates: false,
+    roleRows: makeRows([{ name: '狼人', count: 1 }, { name: '平民', count: 1 }]),
+    roleTarget: 0,
+    roleTotal: 2,
+    roleError: '',
+    maxPlayers: 24,
   },
 
   onLoad(options) {
@@ -52,6 +91,8 @@ Page({
     this.unsubscribe = null;
     this.lastPhase = '';
     this.navigating = false;
+    this.roleSetupLoaded = false;
+    this.roleRowSeq = 2;
   },
 
   async onShow() {
@@ -135,13 +176,26 @@ Page({
       .filter((p) => p.playerId !== state.hostId)
       .every((p) => p.ready);
     const inGame = isInGame(state.phase);
-    const canStart =
+    const baseCanStart =
       state.you.isHost &&
       state.players.length >= 2 &&
       othersReady &&
       !inGame;
 
-    this.setData({
+    const previous = this.lastPhase;
+    const configPatch = {};
+    if (state.gameType === 'werewolf' && state.you.isHost && state.roleSetup &&
+      (!this.roleSetupLoaded || (state.phase === 'waiting' && previous !== 'waiting'))) {
+      const setup = state.roleSetup;
+      configPatch.roleMode = Array.isArray(setup.roleConfig) ? 'custom' : 'classic';
+      configPatch.hostParticipates = !!setup.hostParticipates;
+      if (Array.isArray(setup.roleConfig)) {
+        configPatch.roleRows = makeRows(setup.roleConfig);
+        this.roleRowSeq = configPatch.roleRows.length;
+      }
+      this.roleSetupLoaded = true;
+    }
+    const patch = {
       roomId: state.roomId,
       gameType: state.gameType,
       gameName: GAME_NAMES[state.gameType] || '聚会玩法',
@@ -152,10 +206,17 @@ Page({
       isHost: state.you.isHost,
       myPlayerId,
       myReady: me ? me.ready : false,
-      canStart,
-    });
+      baseCanStart,
+      canStart: baseCanStart,
+      maxPlayers: state.maxPlayers || 24,
+      ...configPatch,
+    };
+    if (state.gameType === 'werewolf' && state.you.isHost) {
+      Object.assign(patch, validateRoles(Object.assign({}, this.data, patch)));
+      patch.canStart = baseCanStart && !patch.roleError;
+    }
+    this.setData(patch);
 
-    const previous = this.lastPhase;
     this.lastPhase = state.phase;
     if (inGame && !isInGame(previous) && !this.navigating) {
       this.navigating = true;
@@ -177,8 +238,64 @@ Page({
     });
   },
 
+  updateRoleConfig(patch) {
+    const next = Object.assign({}, this.data, patch);
+    const validated = validateRoles(next);
+    this.setData(Object.assign({}, patch, validated, { canStart: next.baseCanStart && !validated.roleError }));
+  },
+
+  onRoleModeTap(e) {
+    const mode = e.currentTarget.dataset.mode;
+    if (mode === 'custom' || mode === 'classic') this.updateRoleConfig({ roleMode: mode });
+  },
+
+  onHostParticipates(e) {
+    this.updateRoleConfig({ hostParticipates: !!e.detail.value });
+  },
+
+  onRoleInput(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const field = e.currentTarget.dataset.field;
+    if (!['name', 'count'].includes(field) || !this.data.roleRows[index]) return;
+    const rows = this.data.roleRows.map((row, i) => i === index ? Object.assign({}, row, { [field]: e.detail.value }) : row);
+    this.updateRoleConfig({ roleRows: rows });
+  },
+
+  onAddRole() {
+    if (this.data.roleRows.length >= ROLE_LIMIT) return;
+    this.roleRowSeq = Math.max(this.roleRowSeq || 0, ...this.data.roleRows.map(row => row.id)) + 1;
+    this.updateRoleConfig({ roleRows: this.data.roleRows.concat({ id: this.roleRowSeq, name: '', count: 1 }) });
+  },
+
+  onRemoveRole(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    this.updateRoleConfig({ roleRows: this.data.roleRows.filter((row, i) => i !== index) });
+  },
+
+  onRolePreset(e) {
+    const size = Number(e.currentTarget.dataset.size);
+    if (![6, 7, 8].includes(size)) return;
+    const wolves = size === 8 ? 3 : 2;
+    const roles = [{ name: '狼人', count: wolves }, { name: '预言家', count: 1 },
+      { name: '女巫', count: 1 }, { name: '平民', count: size - wolves - 2 }];
+    this.roleRowSeq = roles.length;
+    this.updateRoleConfig({ roleMode: 'custom', roleRows: makeRows(roles) });
+  },
+
   onStartTap() {
-    ws.send('game.start', {}).catch((error) => {
+    let payload = {};
+    if (this.data.gameType === 'werewolf') {
+      const validated = validateRoles(this.data);
+      if (validated.roleError || !this.data.baseCanStart) {
+        wx.showToast({ title: validated.roleError || '请等待所有成员准备', icon: 'none' });
+        return;
+      }
+      payload = { hostParticipates: this.data.hostParticipates };
+      if (this.data.roleMode === 'custom') {
+        payload.roleConfig = this.data.roleRows.map(row => ({ name: row.name.trim(), count: Number(row.count) }));
+      }
+    }
+    ws.send('game.start', payload).catch((error) => {
       wx.showToast({ title: error.message || '开始失败', icon: 'none' });
     });
   },

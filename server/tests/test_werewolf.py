@@ -245,3 +245,70 @@ def test_roster_sync_withdraws_new_host_and_departed_players(monkeypatch):
     assert werewolf.sync_roster(game, ["p1", "p3", "p4", "p5", "p6"], "p1") == "finished"
     assert game["winner"] == "villager"
     assert {"p1", "p2"}.issubset(game["eliminated"])
+
+
+def test_custom_board_assigns_exact_quantities_without_fixed_player_count():
+    from collections import Counter
+    players, host = make_players(11)
+    game = werewolf.start_game(players, host, {"roleConfig": [
+        {"name": "猎人", "count": 3},
+        {"name": "守卫", "count": 2},
+        {"name": "村民", "count": 6},
+    ]})
+    snapshot = werewolf.public_snapshot(game, "night", host, True)
+    assert game["mode"] == "custom" and game["boardSize"] == 11
+    assert Counter(r["roleName"] for r in snapshot["roles"]) == {"猎人": 3, "守卫": 2, "村民": 6}
+    assert snapshot["yourRole"] is None
+    for pid in players[1:]:
+        own = werewolf.public_snapshot(game, "night", pid)
+        assert own["yourRoleName"] in {"猎人", "守卫", "村民"}
+        assert "roles" not in own and "roleCounts" not in own and "setup" not in own
+
+
+@pytest.mark.parametrize(("config", "code"), [
+    ({"roleConfig": []}, "INVALID_ROLE_CONFIG"),
+    ({"roleConfig": "猎人"}, "INVALID_ROLE_CONFIG"),
+    ({"roleConfig": [{"name": " ", "count": 1}]}, "INVALID_ROLE_NAME"),
+    ({"roleConfig": [{"name": "身份" * 9, "count": 1}]}, "INVALID_ROLE_NAME"),
+    ({"roleConfig": [{"name": "猎人", "count": True}]}, "INVALID_ROLE_COUNT"),
+    ({"roleConfig": [{"name": "猎人", "count": 0}]}, "INVALID_ROLE_COUNT"),
+    ({"roleConfig": [{"name": "猎人", "count": 1.5}]}, "INVALID_ROLE_COUNT"),
+    ({"roleConfig": [{"name": "猎人", "count": 2}]}, "ROLE_COUNT_MISMATCH"),
+    ({"roleConfig": [{"name": "A", "count": 1}, {"name": " a ", "count": 1}]}, "DUPLICATE_ROLE"),
+    ({"roleConfig": [{"name": "猎人", "count": 1}], "hostParticipates": "false"}, "INVALID_HOST_MODE"),
+])
+def test_custom_board_validation(config, code):
+    players, host = make_players(1)
+    with pytest.raises(werewolf.GameError) as exc:
+        werewolf.start_game(players, host, config)
+    assert exc.value.code == code
+
+
+def test_custom_board_host_participates_and_has_no_identity_overview():
+    players, host = make_players(2)
+    game = werewolf.start_game(players, host, {"hostParticipates": True, "roleConfig": [
+        {"name": "狼人", "count": 1}, {"name": "村民", "count": 2},
+    ]})
+    snap = werewolf.public_snapshot(game, "night", host, True)
+    assert snap["hostParticipates"] and not snap["canSeeAll"]
+    assert snap["yourRoleName"] in {"狼人", "村民"}
+    assert "roles" not in snap and "roleCounts" not in snap
+    assert host in snap["aliveIds"]
+    # 房主退出后，接任房主仍然是参与者，不获得其他人的身份。
+    assert werewolf.sync_roster(game, players[1:], "p1") == "night"
+    promoted = werewolf.public_snapshot(game, "night", "p1", True)
+    assert "p1" in promoted["aliveIds"] and "host" not in promoted["aliveIds"]
+    assert "roles" not in promoted and promoted["yourRoleName"]
+
+
+def test_custom_board_has_no_automatic_winner_and_can_finish_manually():
+    players, host = make_players(1)
+    game = werewolf.start_game(players, host, {"roleConfig": [{"name": "狼人", "count": 1}]})
+    advance_to_voting(game)
+    assert werewolf.apply_action(game, players, host, "vote.result", {"targetId": "p1"}) == "night"
+    assert game["winner"] is None
+    assert werewolf.apply_action(game, players, host, "round.finish", {}) == "finished"
+    assert game["winner"] is None
+    with pytest.raises(werewolf.GameError) as exc:
+        werewolf.apply_action(game, players, host, "timer.start", {"seconds": 60})
+    assert exc.value.code == "GAME_FINISHED"

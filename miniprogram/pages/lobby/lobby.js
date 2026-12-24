@@ -3,7 +3,7 @@ const ws = require('../../utils/ws');
 const GAMES = [
   { key: 'bomb', name: '数字炸弹', desc: '轮流猜数，猜中炸弹的人输', available: true },
   { key: 'truth', name: '真心话大冒险', desc: '抽卡问答，不重复出题，可加自定义题', available: true },
-  { key: 'werewolf', name: '狼人杀助手', desc: '发身份 + 发言/投票倒计时，主持人专用', available: true },
+  { key: 'werewolf', name: '狼人杀助手', desc: '自由配置身份、随机私密发牌与计时', available: true },
 ];
 
 Page({

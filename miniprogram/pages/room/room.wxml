@@ -24,6 +24,43 @@
     </view>
   </view>
 
+  <view class="panel setup-panel" wx:if="{{gameType === 'werewolf' && isHost && !inGame}}">
+    <view class="panel-header">
+      <view class="panel-title">身份设置</view>
+      <text class="setup-count">{{roleTarget}} 人参与</text>
+    </view>
+    <view class="mode-row">
+      <view class="mode-chip {{roleMode === 'custom' ? 'mode-active' : ''}}" data-mode="custom" bindtap="onRoleModeTap">自由发牌</view>
+      <view class="mode-chip {{roleMode === 'classic' ? 'mode-active' : ''}}" data-mode="classic" bindtap="onRoleModeTap">经典规则</view>
+    </view>
+    <view class="host-option">
+      <view>
+        <view class="setup-label">房主也参与发牌</view>
+        <view class="setup-tip">{{hostParticipates ? '房主只能查看自己的身份' : '房主当主持人，可查看全场身份'}}</view>
+      </view>
+      <switch checked="{{hostParticipates}}" color="#2f6bff" bindchange="onHostParticipates" />
+    </view>
+    <block wx:if="{{roleMode === 'custom'}}">
+      <view class="setup-tip setup-presets">使用模板（可修改）</view>
+      <view class="mode-row">
+        <view class="mode-chip" data-size="6" bindtap="onRolePreset">6 人</view>
+        <view class="mode-chip" data-size="7" bindtap="onRolePreset">7 人</view>
+        <view class="mode-chip" data-size="8" bindtap="onRolePreset">8 人</view>
+      </view>
+      <view class="role-table-head"><text>身份名称</text><text>数量</text></view>
+      <view wx:for="{{roleRows}}" wx:key="id" class="setup-role-row">
+        <input class="role-input role-name-input" value="{{item.name}}" maxlength="16" placeholder="如猎人、守卫" data-index="{{index}}" data-field="name" bindinput="onRoleInput" />
+        <input class="role-input role-count-input" type="number" value="{{item.count}}" maxlength="2" data-index="{{index}}" data-field="count" bindinput="onRoleInput" />
+        <button class="role-remove" data-index="{{index}}" bindtap="onRemoveRole">删除</button>
+      </view>
+      <button class="btn btn-secondary role-add" disabled="{{roleRows.length >= 24}}" bindtap="onAddRole">＋ 添加身份</button>
+      <view class="setup-progress {{roleError ? 'setup-invalid' : 'setup-valid'}}">身份牌 {{roleTotal}} / {{roleTarget}}</view>
+      <view class="setup-tip">自由发牌只分配身份，不自动判定胜负。</view>
+    </block>
+    <view wx:else class="setup-tip">经典规则使用预设身份，支持 6～8 名参与者并自动判断胜负。</view>
+    <view class="setup-error" wx:if="{{roleError}}">{{roleError}}</view>
+  </view>
+
   <view class="actions">
     <button wx:if="{{inGame}}" class="btn btn-primary" bindtap="onBackToGame">进入游戏</button>
     <button
@@ -34,21 +71,21 @@
       {{myReady ? '取消准备' : '准备'}}
     </button>
     <button
-      wx:if="{{isHost && phase !== 'playing'}}"
+      wx:if="{{isHost && !inGame}}"
       class="btn btn-primary"
       disabled="{{!canStart}}"
       bindtap="onStartTap"
     >
-      开始游戏
+      {{gameType === 'werewolf' ? '随机发牌' : '开始游戏'}}
     </button>
     <button class="btn btn-secondary" open-type="share">邀请好友</button>
     <button class="btn btn-ghost" bindtap="onLeaveTap">离开房间</button>
   </view>
 
   <view class="hint" wx:if="{{isHost && !inGame && !canStart}}">
-    {{gameType === 'werewolf' ? '狼人杀需要 6~8 名玩家（不含房主，房主当主持人），且所有成员准备后才能开始' : '至少 2 名玩家，且所有成员准备后才能开始'}}
+    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : '至少 2 名玩家，且所有成员准备后才能开始'}}
   </view>
   <view class="hint" wx:if="{{gameType === 'werewolf' && isHost && inGame}}">
-    你是主持人，身份分配与倒计时在游戏页操作
+    身份已分发，点击进入游戏查看
   </view>
 </view>
