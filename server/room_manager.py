@@ -393,6 +393,12 @@ class RoomManager:
             config = {} if room.game_type == "truth" else payload
             if room.game_type == "werewolf" and not config and room.werewolf_setup is not None:
                 config = room.werewolf_setup
+            if room.game_type == "bomb" and room.game and not config:
+                # 重开沿用上局起始区间，不使用已经收缩后的 low/high。
+                config = {
+                    "low": room.game.get("initialLow", bomb.DEFAULT_LOW),
+                    "high": room.game.get("initialHigh", bomb.DEFAULT_HIGH),
+                }
             room.game = module.start_game(room.player_ids(), room.host_id, config)
             if room.game_type == "werewolf":
                 room.werewolf_setup = room.game["setup"]

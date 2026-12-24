@@ -1,4 +1,5 @@
 const ws = require('../../utils/ws');
+const { validateRange } = require('../../utils/bomb-range');
 
 const GAME_NAMES = {
   bomb: '数字炸弹',
@@ -77,6 +78,9 @@ Page({
     myReady: false,
     canStart: false,
     baseCanStart: false,
+    bombLow: '1',
+    bombHigh: '100',
+    bombRangeError: '',
     roleMode: 'custom',
     hostParticipates: false,
     roleRows: makeRows([{ name: '狼人', count: 1 }, { name: '平民', count: 1 }]),
@@ -92,6 +96,7 @@ Page({
     this.lastPhase = '';
     this.navigating = false;
     this.roleSetupLoaded = false;
+    this.bombSetupLoaded = false;
     this.roleRowSeq = 2;
   },
 
@@ -195,6 +200,12 @@ Page({
       }
       this.roleSetupLoaded = true;
     }
+    if (state.gameType === 'bomb' && state.you.isHost && state.game &&
+      (!this.bombSetupLoaded || inGame || (state.phase === 'finished' && previous !== 'finished'))) {
+      configPatch.bombLow = String(state.game.initialLow != null ? state.game.initialLow : 1);
+      configPatch.bombHigh = String(state.game.initialHigh != null ? state.game.initialHigh : 100);
+      this.bombSetupLoaded = true;
+    }
     const patch = {
       roomId: state.roomId,
       gameType: state.gameType,
@@ -214,6 +225,11 @@ Page({
     if (state.gameType === 'werewolf' && state.you.isHost) {
       Object.assign(patch, validateRoles(Object.assign({}, this.data, patch)));
       patch.canStart = baseCanStart && !patch.roleError;
+    }
+    if (state.gameType === 'bomb' && state.you.isHost) {
+      const next = Object.assign({}, this.data, patch);
+      patch.bombRangeError = validateRange(next.bombLow, next.bombHigh).error;
+      patch.canStart = baseCanStart && !patch.bombRangeError;
     }
     this.setData(patch);
 
@@ -282,8 +298,37 @@ Page({
     this.updateRoleConfig({ roleMode: 'custom', roleRows: makeRows(roles) });
   },
 
+  updateBombRange(patch) {
+    const next = Object.assign({}, this.data, patch);
+    const error = validateRange(next.bombLow, next.bombHigh).error;
+    this.setData(Object.assign({}, patch, {
+      bombRangeError: error, canStart: next.baseCanStart && !error,
+    }));
+  },
+
+  onBombRangeInput(e) {
+    if (!this.data.isHost || this.data.inGame) return;
+    const field = e.currentTarget.dataset.field;
+    if (field === 'low') this.updateBombRange({ bombLow: e.detail.value });
+    if (field === 'high') this.updateBombRange({ bombHigh: e.detail.value });
+  },
+
+  onBombPreset(e) {
+    if (!this.data.isHost || this.data.inGame) return;
+    const high = Number(e.currentTarget.dataset.high);
+    if (high === 100 || high === 1000) this.updateBombRange({ bombLow: '1', bombHigh: String(high) });
+  },
+
   onStartTap() {
     let payload = {};
+    if (this.data.gameType === 'bomb') {
+      const range = validateRange(this.data.bombLow, this.data.bombHigh);
+      if (range.error || !this.data.baseCanStart) {
+        wx.showToast({ title: range.error || '请等待所有成员准备', icon: 'none' });
+        return;
+      }
+      payload = { low: range.low, high: range.high };
+    }
     if (this.data.gameType === 'werewolf') {
       const validated = validateRoles(this.data);
       if (validated.roleError || !this.data.baseCanStart) {

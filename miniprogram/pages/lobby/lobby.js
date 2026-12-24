@@ -28,6 +28,10 @@ Page({
     }
   },
 
+  onWheelTap() {
+    wx.navigateTo({ url: '/pages/wheel/wheel' });
+  },
+
   onNicknameInput(e) {
     this.setData({ nickname: e.detail.value });
   },

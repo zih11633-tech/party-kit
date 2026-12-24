@@ -1,6 +1,6 @@
 # party-kit
 
-面向线下朋友 / 家庭聚会的微信小程序工具合集，提供建房、邀请、发身份、抽题与计时等辅助能力。产品定位是「聚会辅助工具 / 主持人助手」，不是线上联机对战产品。
+面向线下朋友 / 家庭聚会的微信小程序工具合集，提供建房、邀请、发身份、抽题、计时与单人随机选择等辅助能力。产品定位是「聚会辅助工具 / 主持人助手」，不是线上联机对战产品。
 
 完整规划见 [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)。
 
@@ -27,11 +27,13 @@
 - [x] M2：狼人杀助手（主持人发身份、玩家只看自己身份、阶段推进、发言/投票倒计时）
 - [x] M2：小程序大厅开放两个新玩法，房间页按玩法动态进入对应对局页
 - [x] M2 狼人杀自由发牌：身份名称与数量自定义，房主可参与，最多 24 名房间成员，保留经典模式与辅助计时。
-- [x] 自动化测试 104 项通过：后端 pytest 75 项 + 小程序端 Node 测试 29 项
+- [x] 数字炸弹：房主自定义整数区间，结算后可沿用原区间或调整再玩。
+- [x] 单人工具：幸运轮盘，自定义等概率选项，独立于房间和服务端，选项保存在本机。
+- [x] 自动化测试 127 项通过：后端 pytest 87 项 + 小程序端 Node 测试 40 项
 - [ ] **待人工确认**：微信开发者工具 / 真机联调（M1 见 `docs/M1_ACCEPTANCE.md`，M2 见 `docs/M2_ACCEPTANCE.md`）
 - [ ] **待用户操作**：注册个人主体小程序并将真实 AppID 写入 `miniprogram/project.config.json`
 
-> 当前状态：M2 玩法代码完成、自动化测试全部通过；真机/多设备联调验收待进行，之后进入 M3（更多玩法与部署上线）。
+> 当前状态：M2 玩法及数字炸弹区间、幸运轮盘代码完成、自动化测试全部通过；新增功能待真机/多设备联调验收，之后进入 M3（更多玩法与部署上线）。
 
 ## 技术栈
 
@@ -67,7 +69,7 @@ WebSocket 地址：`ws://127.0.0.1:8000/ws`。发送以下 JSON 可验证心跳�
 
 ## 运行测试
 
-后端（Python，75 项）：
+后端（Python，87 项）：
 
 ```powershell
 conda activate zyj_DL_gpu
@@ -75,10 +77,10 @@ pip install -r server/requirements-dev.txt
 python -m pytest server/tests -q
 ```
 
-小程序端逻辑（Node.js 18+，29 项，使用模拟的微信环境）：
+小程序端逻辑（Node.js 18+，40 项，使用模拟的微信环境）：
 
 ```powershell
-node --test tests/miniprogram/ws.test.js tests/miniprogram/pages.test.js tests/miniprogram/m2pages.test.js
+node --test tests/miniprogram/*.test.js
 ```
 
 真实进程冒烟（先启动后端，再另开终端）：
@@ -103,7 +105,7 @@ party-kit/
 │   ├── data/             # 题库数据（questions.json）
 │   ├── tests/            # 后端测试
 │   └── requirements*.txt
-├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹、真心话大冒险、狼人杀助手）
+├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹、真心话大冒险、狼人杀助手、幸运轮盘）
 ├── scripts/               # 真实进程冒烟脚本
 ├── tests/miniprogram/     # 小程序端 Node 测试（模拟 wx 环境）
 ├── README.md
@@ -116,11 +118,12 @@ party-kit/
 2. 微信开发者工具导入 `miniprogram/`，编译后在模拟器输入昵称，选择玩法后点「创建房间」。
 3. 点「邀请好友」把卡片发给另一个微信账号，或在大厅输入 6 位房间号加入；也可点工具栏「预览」用手机扫码加入。
 4. 成员点「准备」后，房主点「开始游戏」，自动进入对应对局页：
-   - 数字炸弹：轮流猜数，猜中炸弹者输；
+   - 数字炸弹：房主在房间设置区间（默认 1～100，支持 -9999～9999 内的整数），轮流猜数，猜中炸弹者输；结算后可修改或沿用原区间；
    - 真心话大冒险：任意玩家抽真心话/大冒险/随机，可加房间内自定义题；
    - 狼人杀助手：房主配置任意身份及数量（房间最多 24 人），可选择自己也参与发牌，随机私密发放；自由模式不限制阵营/胜负，经典规则和辅助计时可选。
 5. 真机调试时把 `miniprogram/utils/config.js` 的 `WS_URL` 改成电脑局域网 IP（`ws://192.168.x.x:8000/ws`），手机与电脑连同一 WiFi。
 6. 逐项验收清单见 [`docs/M1_ACCEPTANCE.md`](docs/M1_ACCEPTANCE.md) 与 [`docs/M2_ACCEPTANCE.md`](docs/M2_ACCEPTANCE.md)。
+7. 幸运轮盘：在大厅「单人工具」打开，不需要昵称、房间或后端。添加 2～50 个互不重复的选项，点击旋转，每项概率相同；见 [`docs/WHEEL_ACCEPTANCE.md`](docs/WHEEL_ACCEPTANCE.md)。
 
 ## 导入微信开发者工具
 

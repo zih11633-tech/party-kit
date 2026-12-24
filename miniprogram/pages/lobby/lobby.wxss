@@ -98,3 +98,6 @@
   font-size: 24rpx;
   text-align: center;
 }
+
+.solo-card { margin-bottom: 0; }
+.solo-chevron { font-size: 40rpx; color: #68717d; }

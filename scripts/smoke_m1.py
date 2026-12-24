@@ -78,6 +78,7 @@ async def main() -> None:
     await actor.send("game.action", {"action": "guess", "number": 1})
     host_state = await host.recv_state()
     guest_state = await guest.recv_state()
+    phase_after_guess = host_state["phase"]
     print(f"[5] 猜数后 low={host_state['game']['low']} turnCount={host_state['game']['turnCount']}")
 
     # 客机掉线，房主应看到 online=False
@@ -95,20 +96,56 @@ async def main() -> None:
     assert rejoined["you"]["playerId"] == guest_id, "重连后 playerId 必须不变"
     assert rejoined["players"][1]["nickname"] == "小明", "空昵称重连应保留原昵称"
     assert rejoined["players"][1]["online"] is True
-    assert rejoined["phase"] == "playing"
+    assert rejoined["phase"] == phase_after_guess
     print(f"[7] 重连成功 playerId={guest_id} 昵称={rejoined['players'][1]['nickname']} phase={rejoined['phase']}")
 
     # 重连后重复 join（幂等）：仍只有一个座位
     await guest2.send("room.join", {"roomId": room_id, "token": guest_token, "nickname": ""})
-    await host.recv_state()
+    host_state = await host.recv_state()
     again = await guest2.recv_state()
     assert len(again["players"]) == 2
     assert again["you"]["playerId"] == guest_id
     print("[8] 重复 join 幂等成功，座位未丢失")
 
+    # 正常猜到结算，再验证房主修改区间（含负数和 0）及空配置重开。
+    host_state = await finish_round(host, guest2, host_state, again)
+    await host.send("game.start", {"low": -20, "high": 20})
+    host_state = await host.recv_state()
+    guest_state = await guest2.recv_state()
+    for state in (host_state, guest_state):
+        assert state["phase"] == "playing"
+        assert (state["game"]["low"], state["game"]["high"]) == (-20, 20)
+        assert state["game"]["bomb"] is None
+    print("[9] 自定义区间 -20~20 同步成功")
+    host_state = await finish_round(host, guest2, host_state, guest_state)
+    await host.send("game.start", {})
+    host_state = await host.recv_state()
+    guest_state = await guest2.recv_state()
+    for state in (host_state, guest_state):
+        assert state["phase"] == "playing"
+        assert (state["game"]["low"], state["game"]["high"]) == (-20, 20)
+        assert state["game"]["turnCount"] == 0
+        assert state["game"]["bomb"] is None
+    print("[10] 结算后复用原始区间成功")
+
     await host_ws.close()
     await guest_ws2.close()
     print("SMOKE OK")
+
+
+async def finish_round(host: Client, guest: Client, host_state: dict, guest_state: dict) -> dict:
+    # 二分当前区间，保证在有限轮次内命中，不读取隐藏炸弹。
+    for _ in range(20):
+        if host_state["phase"] == "finished":
+            return host_state
+        game = host_state["game"]
+        assert game["bomb"] is None
+        actor = host if game["currentPlayerId"] == host_state["you"]["playerId"] else guest
+        await actor.send("game.action", {"action": "guess", "number": (game["low"] + game["high"]) // 2})
+        host_state = await host.recv_state()
+        guest_state = await guest.recv_state()
+        assert host_state["game"] == guest_state["game"]
+    raise AssertionError("二分猜数未能结束本局")
 
 
 if __name__ == "__main__":

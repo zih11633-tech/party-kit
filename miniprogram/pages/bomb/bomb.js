@@ -1,4 +1,5 @@
 const ws = require('../../utils/ws');
+const { validateRange, readInteger } = require('../../utils/bomb-range');
 
 function findName(players, playerId) {
   const player = (players || []).find((p) => p.playerId === playerId);
@@ -28,6 +29,11 @@ Page({
     lastGuessText: '',
     isHost: false,
     sending: false,
+    initialLow: 1,
+    initialHigh: 100,
+    restartLow: '1',
+    restartHigh: '100',
+    restartRangeError: '',
   },
 
   onLoad(options) {
@@ -127,7 +133,17 @@ Page({
           : `${name} 猜了 ${game.lastGuess.number}，安全`;
     }
 
+    const initialLow = game.initialLow != null ? game.initialLow : 1;
+    const initialHigh = game.initialHigh != null ? game.initialHigh : 100;
+    const resetDraft = state.phase === 'playing' || this.data.phase !== 'finished';
+    const restartPatch = resetDraft ? {
+      restartLow: String(initialLow), restartHigh: String(initialHigh), restartRangeError: '',
+    } : {};
     this.setData({
+      initialLow,
+      initialHigh,
+      ...restartPatch,
+      guessInput: state.phase === 'playing' && this.data.phase === 'finished' ? '' : this.data.guessInput,
       low: game.low != null ? game.low : 1,
       high: game.high != null ? game.high : 100,
       currentPlayerId,
@@ -150,14 +166,14 @@ Page({
   onGuessInput(e) {
     // 保留用户原始输入（含小数、负号），合法性在提交时校验，避免静默改写数字
     const raw = String((e && e.detail && e.detail.value) || '');
-    this.setData({ guessInput: raw.slice(0, 4) });
+    this.setData({ guessInput: raw });
   },
 
   onGuessTap() {
     if (!this.data.isMyTurn || this.data.sending) return;
     const raw = (this.data.guessInput || '').trim();
-    const number = Number(raw);
-    if (!raw || !Number.isFinite(number) || !Number.isInteger(number)) {
+    const number = readInteger(raw);
+    if (number === null) {
       wx.showToast({ title: '请输入一个整数', icon: 'none' });
       return;
     }
@@ -175,8 +191,27 @@ Page({
     });
   },
 
+  onRestartRangeInput(e) {
+    if (!this.data.isHost || this.data.phase !== 'finished') return;
+    const field = e.currentTarget.dataset.field;
+    const patch = field === 'low' ? { restartLow: e.detail.value } :
+      field === 'high' ? { restartHigh: e.detail.value } : {};
+    const next = Object.assign({}, this.data, patch);
+    this.setData(Object.assign({}, patch, {
+      restartRangeError: validateRange(next.restartLow, next.restartHigh).error,
+    }));
+  },
+
   onRestartTap() {
-    ws.send('game.start', {}).catch((error) => {
+    if (!this.data.isHost || this.data.phase !== 'finished' || this.data.sending) return;
+    const range = validateRange(this.data.restartLow, this.data.restartHigh);
+    if (range.error) {
+      wx.showToast({ title: range.error, icon: 'none' });
+      return;
+    }
+    this.setData({ sending: true });
+    ws.send('game.start', { low: range.low, high: range.high }).catch((error) => {
+      this.setData({ sending: false });
       showLocalError(error, '操作失败');
     });
   },

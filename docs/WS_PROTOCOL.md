@@ -98,13 +98,14 @@
 
 ## 数字炸弹规则（服务端权威）
 
-- 默认范围 `[1, 100]`，房主可在 `game.start` 中传入 `low` / `high`（1–999，且 `low < high`）。
+- 默认范围 `[1, 100]`，房主可在 `game.start` 中传入 `low` / `high`（-9999～9999 内的整数，且 `low < high`）。
+- 快照中 `initialLow` / `initialHigh` 保存本局初始区间；`low` / `high` 表示当前收缩后的区间。
 - 开始时服务端随机生成炸弹数字；**进行中 `game.bomb` 恒为 `null`**，仅 `finished` 阶段揭示。
 - 按房间成员顺序轮流猜数，首回合为房主。
 - 猜测必须为整数且落在当前 `[low, high]` 内：
   - 猜中炸弹：`phase` 变为 `finished`，该玩家为 `loserId`，其余玩家进入 `winnerIds`。
   - 猜数小于炸弹：`low = number + 1`；大于炸弹：`high = number - 1`；然后轮到下一位玩家。
-- `finished` 阶段房主再次发送 `game.start` 即可开始新一局（区间重置、炸弹重新随机）。
+- `finished` 阶段房主再次发送 `game.start` 即可开始新一局（区间重置、炸弹重新随机）。不传区间参数时，复用上一局的初始区间；显式传入 `low` / `high` 时使用新配置。
 
 ## 真心话大冒险（`gameType: "truth"`）
 
@@ -253,6 +254,10 @@
 
 - `request(type, payload, { timeout, expectRoomId })`：只接受与本次请求 `seq` 相同的 `state`；若指定 `expectRoomId`，还须匹配 `payload.roomId`。建房不需要指定房间号；普通广播不能完成请求。断线后清除内存快照并拒绝未完成的请求。
 - `error` 只按 `seq` 匹配到对应请求；页面通过 `onMessage` 统一 toast 服务端业务错误，请求 `catch` 里只提示连接/超时等本地错误，避免重复弹窗。
+
+## 单人工具：幸运轮盘
+
+轮盘在小程序本地执行等概率抽取，选项以本机存储保存，不创建房间、不新增 `gameType`，不向 WebSocket 发送任何消息。
 
 ## 后续计划（M3）
 

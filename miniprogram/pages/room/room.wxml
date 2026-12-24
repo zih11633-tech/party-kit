@@ -24,6 +24,27 @@
     </view>
   </view>
 
+  <view class="panel setup-panel" wx:if="{{gameType === 'bomb' && isHost && !inGame}}">
+    <view class="panel-title">猜数区间</view>
+    <view class="mode-row">
+      <view class="mode-chip {{bombLow === '1' && bombHigh === '100' ? 'mode-active' : ''}}" data-high="100" bindtap="onBombPreset">1～100</view>
+      <view class="mode-chip {{bombLow === '1' && bombHigh === '1000' ? 'mode-active' : ''}}" data-high="1000" bindtap="onBombPreset">1～1000</view>
+    </view>
+    <view class="bomb-range-fields">
+      <view class="bomb-bound">
+        <view class="setup-tip">最小值</view>
+        <input class="input" type="text" value="{{bombLow}}" placeholder="如 -10" data-field="low" bindinput="onBombRangeInput" />
+      </view>
+      <text class="bomb-range-sep">～</text>
+      <view class="bomb-bound">
+        <view class="setup-tip">最大值</view>
+        <input class="input" type="text" value="{{bombHigh}}" placeholder="如 1000" data-field="high" bindinput="onBombRangeInput" />
+      </view>
+    </view>
+    <view class="setup-tip">可输入 -9999 至 9999 的整数，最小值须小于最大值。</view>
+    <view wx:if="{{bombRangeError}}" class="setup-error">{{bombRangeError}}</view>
+  </view>
+
   <view class="panel setup-panel" wx:if="{{gameType === 'werewolf' && isHost && !inGame}}">
     <view class="panel-header">
       <view class="panel-title">身份设置</view>

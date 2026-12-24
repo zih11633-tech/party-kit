@@ -19,7 +19,7 @@ def test_start_game_validates_range() -> None:
     assert exc_info.value.code == "INVALID_RANGE"
 
     with pytest.raises(bomb.GameError) as exc_info:
-        bomb.start_game(["p1", "p2"], "p1", {"low": 1, "high": 5000})
+        bomb.start_game(["p1", "p2"], "p1", {"low": 1, "high": 10000})
     assert exc_info.value.code == "INVALID_RANGE"
 
 
@@ -70,3 +70,29 @@ def test_public_snapshot_hides_bomb_until_finished() -> None:
 
     finished_snapshot = bomb.public_snapshot(game, "finished")
     assert finished_snapshot["bomb"] == 50
+
+
+@pytest.mark.parametrize(("low", "high"), [(-9999, 9999), (-20, -1), (0, 1000), (1, 9999)])
+def test_custom_bomb_range_with_zero_negative_and_large_values(low, high, monkeypatch):
+    monkeypatch.setattr(bomb.random, "randint", lambda a, b: a)
+    game = bomb.start_game(["p1", "p2"], "p1", {"low": low, "high": high})
+    assert (game["low"], game["high"]) == (low, high)
+    snapshot = bomb.public_snapshot(game, "playing")
+    assert (snapshot["initialLow"], snapshot["initialHigh"]) == (low, high)
+    assert snapshot["bomb"] is None
+    assert bomb.apply_action(game, ["p1", "p2"], "p1", "guess", {"number": low}) == "finished"
+
+
+@pytest.mark.parametrize(("low", "high"), [(-10000, 20), (1, 10000), (2, 2), (1.5, 10), (True, 10), ("1", 5)])
+def test_bomb_invalid_custom_bounds_rejected(low, high):
+    with pytest.raises(bomb.GameError) as error:
+        bomb.start_game(["p1", "p2"], "p1", {"low": low, "high": high})
+    assert error.value.code == "INVALID_RANGE"
+
+
+def test_bomb_original_bounds_are_not_changed_by_guesses(monkeypatch):
+    monkeypatch.setattr(bomb.random, "randint", lambda a, b: 0)
+    game = bomb.start_game(["p1", "p2"], "p1", {"low": -30, "high": 50})
+    bomb.apply_action(game, ["p1", "p2"], "p1", "guess", {"number": -10})
+    assert game["low"] == -9
+    assert game["initialLow"] == -30 and game["initialHigh"] == 50

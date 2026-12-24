@@ -17,8 +17,7 @@
     <view class="guess-row">
       <input
         class="input guess-input"
-        type="number"
-        maxlength="4"
+        type="text"
         placeholder="{{low}} - {{high}}"
         value="{{guessInput}}"
         bindinput="onGuessInput"
@@ -40,8 +39,18 @@
     <view class="result-bomb">炸弹数字：{{bombNumber}}</view>
     <view class="result-line">猜中者：{{loserName}}</view>
     <view class="result-line">获胜者：{{winnerNames}}</view>
+    <view class="restart-range" wx:if="{{isHost}}">
+      <view class="field-label">新一局区间（默认沿用上局）</view>
+      <view class="restart-fields">
+        <input class="input restart-input" type="text" value="{{restartLow}}" data-field="low" bindinput="onRestartRangeInput" placeholder="最小值" />
+        <text class="restart-sep">～</text>
+        <input class="input restart-input" type="text" value="{{restartHigh}}" data-field="high" bindinput="onRestartRangeInput" placeholder="最大值" />
+      </view>
+      <view wx:if="{{restartRangeError}}" class="restart-error">{{restartRangeError}}</view>
+    </view>
     <button
       wx:if="{{isHost}}"
+      disabled="{{sending || restartRangeError}}"
       class="btn btn-primary result-btn"
       bindtap="onRestartTap"
     >

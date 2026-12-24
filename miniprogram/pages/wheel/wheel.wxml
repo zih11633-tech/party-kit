@@ -1,0 +1,34 @@
+<view class="page">
+  <view class="panel wheel-panel">
+    <view class="wheel-heading">幸运轮盘</view>
+    <view class="wheel-stage" wx:if="{{!canvasUnavailable}}">
+      <view class="wheel-pointer"></view>
+      <canvas type="2d" id="wheelCanvas" class="wheel-canvas"></canvas>
+    </view>
+    <view wx:else class="wheel-fallback">当前设备暂时无法绘制轮盘，仍可随机选择。</view>
+    <view wx:if="{{spinning}}" class="wheel-result">正在随机选择…</view>
+    <view wx:elif="{{selectedIndex >= 0}}" class="wheel-result">
+      <view class="result-caption">随机选中</view>
+      <view class="result-choice">{{selected}}</view>
+    </view>
+    <view wx:else class="wheel-result wheel-empty">点击开始旋转</view>
+    <view wx:if="{{probability}}" class="wheel-probability">{{probability}}</view>
+    <button class="btn btn-primary" disabled="{{spinning || error}}" bindtap="onSpin">{{spinning ? '旋转中…' : '开始旋转'}}</button>
+  </view>
+
+  <view class="panel">
+    <view class="wheel-options-header">
+      <view class="wheel-options-title">自定义选项（{{options.length}}）</view>
+      <text class="wheel-clear" bindtap="onClearOptions">清空</text>
+    </view>
+    <view wx:if="{{options.length > 12}}" class="wheel-tip">选项较多时，轮盘上使用对应编号。</view>
+    <view wx:for="{{options}}" wx:key="id" class="wheel-option {{selectedIndex === index ? 'wheel-option-selected' : ''}}">
+      <view class="option-index">{{index + 1}}</view>
+      <input class="input option-input" placeholder="填写选项内容" value="{{item.text}}" maxlength="{{maxLength}}" data-index="{{index}}" bindinput="onOptionInput" disabled="{{spinning}}" />
+      <button class="option-remove" size="mini" disabled="{{spinning || options.length <= 2}}" data-index="{{index}}" bindtap="onRemoveOption">删除</button>
+    </view>
+    <button class="btn btn-secondary" disabled="{{spinning || options.length >= maxOptions}}" bindtap="onAddOption">＋ 添加选项</button>
+    <view wx:if="{{error}}" class="wheel-error">{{error}}</view>
+    <view class="wheel-tip">支持 2～50 项，选项保存在本机，无需联网。</view>
+  </view>
+</view>

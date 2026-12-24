@@ -94,7 +94,7 @@ test('bomb.onGuessInput 保留原始输入（不吞掉小数点和负号）', ()
   page.onGuessInput({ detail: { value: '-3' } });
   assert.equal(page.data.guessInput, '-3');
   page.onGuessInput({ detail: { value: '123456' } });
-  assert.equal(page.data.guessInput, '1234');
+  assert.equal(page.data.guessInput, '123456'); // 不静默截断越界数字
 });
 
 test('bomb.onGuessTap 提交小数时报“请输入一个整数”且不发送请求', () => {
@@ -355,4 +355,71 @@ test('狼人杀角色支持添加、删除、模板与重复名称校验', () =>
   assert.match(page.data.roleError, /相同身份/);
   page.onRoleModeTap({ currentTarget: { dataset: { mode: 'classic' } } });
   assert.match(page.data.roleError, /经典规则/);
+});
+
+test('room 数字炸弹房主可自定义合法整数区间，错误区间禁止开始', () => {
+  const page = instantiate(roomDef);
+  page.onLoad({ roomId: '123456' });
+  const state = makeState({ you: { playerId: 'p_host', isHost: true, token: 't' } });
+  state.players[1].ready = true;
+  page.applyState(state);
+  assert.equal(page.data.canStart, true);
+  page.onBombRangeInput({ currentTarget: { dataset: { field: 'low' } }, detail: { value: '-20' } });
+  page.onBombRangeInput({ currentTarget: { dataset: { field: 'high' } }, detail: { value: '1500' } });
+  assert.equal(page.data.canStart, true);
+  page.onBombRangeInput({ currentTarget: { dataset: { field: 'high' } }, detail: { value: '-21' } });
+  assert.equal(page.data.canStart, false);
+  page.onBombRangeInput({ currentTarget: { dataset: { field: 'high' } }, detail: { value: '1.5' } });
+  assert.equal(page.data.canStart, false);
+  page.onBombRangeInput({ currentTarget: { dataset: { field: 'high' } }, detail: { value: '1500' } });
+  page.applyState(state);
+  assert.equal(page.data.bombLow, '-20', '房间广播不覆盖房主的编辑');
+  const sent = [];
+  const original = ws.send;
+  ws.send = (type, payload) => { sent.push({ type, payload }); return Promise.resolve(); };
+  try { page.onStartTap(); } finally { ws.send = original; }
+  assert.deepEqual(sent, [{ type: 'game.start', payload: { low: -20, high: 1500 } }]);
+});
+
+test('bomb 重开界面沿用原始区间，允许修改且广播不覆盖编辑', () => {
+  const page = instantiate(bombDef);
+  const state = makeState({
+    phase: 'finished',
+    game: { low: -2, high: 30, initialLow: -20, initialHigh: 1000, bomb: 0 },
+    you: { playerId: 'p_host', isHost: true, token: 't' },
+  });
+  page.applyState(state);
+  assert.equal(page.data.restartLow, '-20');
+  assert.equal(page.data.restartHigh, '1000');
+  page.onRestartRangeInput({ currentTarget: { dataset: { field: 'low' } }, detail: { value: '-5' } });
+  page.applyState(state);
+  assert.equal(page.data.restartLow, '-5');
+  const sent = [];
+  const original = ws.send;
+  ws.send = (type, payload) => { sent.push({ type, payload }); return Promise.resolve(); };
+  try { page.onRestartTap(); } finally { ws.send = original; }
+  assert.deepEqual(sent, [{ type: 'game.start', payload: { low: -5, high: 1000 } }]);
+});
+
+test('bomb 接受负整数猜测，不接受小数伪装、科学计数法或越界长数字', () => {
+  reset();
+  const page = instantiate(bombDef);
+  page.data.isMyTurn = true;
+  page.data.low = -9999;
+  page.data.high = 9999;
+  const sent = [];
+  const original = ws.send;
+  ws.send = (type, payload) => { sent.push({ type, payload }); return Promise.resolve(); };
+  try {
+    for (const value of ['1.0', '1e2', '99999', '-10000']) {
+      page.onGuessInput({ detail: { value } });
+      page.onGuessTap();
+    }
+    assert.equal(sent.length, 0);
+    page.onGuessInput({ detail: { value: '-9999' } });
+    page.onGuessTap();
+    assert.deepEqual(sent, [{ type: 'game.action', payload: { action: 'guess', number: -9999 } }]);
+  } finally {
+    ws.send = original;
+  }
 });

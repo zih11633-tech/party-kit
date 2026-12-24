@@ -15,7 +15,7 @@
 }
 
 .range-num {
-  font-size: 72rpx;
+  font-size: 56rpx;
   font-weight: 700;
   color: #2f6bff;
 }
@@ -113,3 +113,9 @@
 .history-num {
   font-weight: 600;
 }
+
+.restart-range { margin-top: 24rpx; text-align: left; }
+.restart-fields { display: flex; align-items: center; gap: 12rpx; }
+.restart-input { flex: 1; min-width: 0; text-align: center; }
+.restart-sep { color: #68717d; }
+.restart-error { color: #b94b3d; margin-top: 12rpx; font-size: 24rpx; }

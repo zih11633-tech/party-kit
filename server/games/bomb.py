@@ -13,8 +13,8 @@ from typing import Any
 
 DEFAULT_LOW = 1
 DEFAULT_HIGH = 100
-MIN_NUMBER = 1
-MAX_NUMBER = 999
+MIN_NUMBER = -9999
+MAX_NUMBER = 9999
 
 
 class GameError(Exception):
@@ -35,7 +35,7 @@ def validate_range(low: Any, high: Any) -> tuple[int, int]:
         or not isinstance(high, int)
     ):
         raise GameError("INVALID_RANGE", "数字范围必须是整数")
-    if low < MIN_NUMBER or high > MAX_NUMBER:
+    if not MIN_NUMBER <= low <= MAX_NUMBER or not MIN_NUMBER <= high <= MAX_NUMBER:
         raise GameError("INVALID_RANGE", f"数字范围必须在 {MIN_NUMBER} 到 {MAX_NUMBER} 之间")
     if low >= high:
         raise GameError("INVALID_RANGE", "下限必须小于上限")
@@ -59,6 +59,8 @@ def start_game(
     return {
         "low": low,
         "high": high,
+        "initialLow": low,
+        "initialHigh": high,
         "bomb": bomb,
         "currentPlayerId": current,
         "turnCount": 0,

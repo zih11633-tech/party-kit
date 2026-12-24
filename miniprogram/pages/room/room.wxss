@@ -124,3 +124,8 @@
 .setup-invalid, .setup-error { color: #b94b3d; }
 .setup-valid { color: #168352; }
 .setup-error { margin-top: 12rpx; font-size: 24rpx; }
+
+.bomb-range-fields { display: flex; align-items: flex-end; gap: 14rpx; }
+.bomb-bound { flex: 1; min-width: 0; }
+.bomb-bound .setup-tip { margin: 0 0 10rpx; }
+.bomb-range-sep { line-height: 88rpx; color: #68717d; }

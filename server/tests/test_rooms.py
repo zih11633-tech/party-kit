@@ -838,3 +838,39 @@ def test_custom_role_survives_new_socket_reconnect(client):
             assert after["you"] == seat
             assert after["game"]["yourRoleName"] == "自定义侦探"
             assert "roles" not in after["game"]
+
+
+def test_bomb_custom_range_restarts_and_can_be_changed(client, monkeypatch):
+    monkeypatch.setattr(bomb.random, "randint", lambda low, high: 0)
+    with client.websocket_connect("/ws") as host, client.websocket_connect("/ws") as guest:
+        state = create_room(host)
+        send_join(guest, state["roomId"])
+        recv_state(host)
+        recv_state(guest)
+        guest.send_json({"type": "player.ready", "seq": 3, "payload": {"ready": True}})
+        recv_state(host)
+        recv_state(guest)
+        host.send_json({"type": "game.start", "seq": 4, "payload": {"low": -20, "high": 1500}})
+        a, b = recv_state(host), recv_state(guest)
+        assert a["game"] == b["game"]
+        assert (a["game"]["low"], a["game"]["high"]) == (-20, 1500)
+        assert a["game"]["bomb"] is None
+        host.send_json({"type": "game.action", "seq": 5, "payload": {"action": "guess", "number": -10}})
+        a, b = recv_state(host), recv_state(guest)
+        assert a["game"]["low"] == -9
+        assert a["game"]["initialLow"] == -20
+        guest.send_json({"type": "game.action", "seq": 6, "payload": {"action": "guess", "number": 0}})
+        a, b = recv_state(host), recv_state(guest)
+        assert a["phase"] == "finished"
+        host.send_json({"type": "game.start", "seq": 7, "payload": {}})
+        a, b = recv_state(host), recv_state(guest)
+        assert a["phase"] == "playing"
+        assert (a["game"]["low"], a["game"]["high"]) == (-20, 1500)
+        assert a["game"]["turnCount"] == 0
+        host.send_json({"type": "game.action", "seq": 8, "payload": {"action": "guess", "number": 0}})
+        recv_state(host)
+        recv_state(guest)
+        host.send_json({"type": "game.start", "seq": 9, "payload": {"low": -5, "high": 50}})
+        a, b = recv_state(host), recv_state(guest)
+        assert (a["game"]["low"], a["game"]["high"]) == (-5, 50)
+        assert a["game"] == b["game"]

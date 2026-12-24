@@ -5,6 +5,17 @@
   </view>
 
   <view class="panel">
+    <view class="field-label">单人工具</view>
+    <view class="game-card solo-card" bindtap="onWheelTap">
+      <view class="game-info">
+        <view class="game-name">幸运轮盘</view>
+        <view class="game-desc">自定义选项 · 等概率随机选择 · 无需建房</view>
+      </view>
+      <text class="solo-chevron">›</text>
+    </view>
+  </view>
+
+  <view class="panel">
     <view class="field-label">你的昵称</view>
     <input
       class="input"
@@ -54,5 +65,5 @@
     </view>
   </view>
 
-  <view class="footer">线下面对面游玩 · 小程序只做发牌、抽题与计时</view>
+  <view class="footer">线下聚会辅助 · 随机选择、发牌、抽题与计时</view>
 </view>
