@@ -45,12 +45,14 @@ def validate_range(low: Any, high: Any) -> tuple[int, int]:
 def start_game(
     player_ids: list[str],
     host_id: str,
-    low: Any = DEFAULT_LOW,
-    high: Any = DEFAULT_HIGH,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """初始化一局数字炸弹，返回玩法状态。"""
+    """初始化一局数字炸弹，返回玩法状态。config 可传 low / high。"""
     if len(player_ids) < 2:
         raise GameError("NEED_MORE_PLAYERS", "至少需要 2 名玩家才能开始")
+    config = config or {}
+    low = config.get("low", DEFAULT_LOW)
+    high = config.get("high", DEFAULT_HIGH)
     low, high = validate_range(low, high)
     bomb = random.randint(low, high)
     current = host_id if host_id in player_ids else player_ids[0]
@@ -114,7 +116,12 @@ def apply_action(
     return "playing"
 
 
-def public_snapshot(game: dict[str, Any], phase: str) -> dict[str, Any]:
+def public_snapshot(
+    game: dict[str, Any],
+    phase: str,
+    viewer_id: str | None = None,
+    is_host: bool = False,
+) -> dict[str, Any]:
     """生成可广播的玩法快照：进行中隐藏炸弹，结束后才揭示。"""
     snapshot = {key: value for key, value in game.items() if key != "bomb"}
     snapshot["bomb"] = game.get("bomb") if phase == "finished" else None

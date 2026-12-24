@@ -1,0 +1,214 @@
+// 真心话大冒险：抽卡 + 房间内自定义题目。所有抽题与去重由服务端完成，页面只渲染快照。
+const ws = require('../../utils/ws');
+
+const KIND_NAMES = { truth: '真心话', dare: '大冒险' };
+
+function findName(players, playerId) {
+  const player = (players || []).find((p) => p.playerId === playerId);
+  return player ? player.nickname : '';
+}
+
+// 服务端业务错误已由 handleMessage 统一 toast，这里只提示连接/超时等本地错误，避免弹两次。
+function showLocalError(error, fallback) {
+  if (error && error.code) return;
+  wx.showToast({ title: (error && error.message) || fallback, icon: 'none' });
+}
+
+Page({
+  data: {
+    phase: 'playing',
+    current: null,
+    counts: {
+      truth: { kindName: '真心话', total: 0, remaining: 0 },
+      dare: { kindName: '大冒险', total: 0, remaining: 0 },
+    },
+    historyView: [],
+    historyCount: 0,
+    customCount: 0,
+    customKind: 'truth',
+    customText: '',
+    isHost: false,
+    sending: false,
+  },
+
+  onLoad(options) {
+    this.roomId = (options && options.roomId) || '';
+    this.unsubscribe = null;
+  },
+
+  onShow() {
+    this.unsubscribe = ws.onMessage((message) => this.handleMessage(message));
+    const latest = ws.getLatestState();
+    if (latest && latest.roomId === this.roomId) {
+      this.applyState(latest);
+      return;
+    }
+    this.rejoinRoom();
+  },
+
+  async rejoinRoom() {
+    const app = getApp();
+    const session = app && app.globalData && app.globalData.session;
+    if (!session || session.roomId !== this.roomId || !session.token) {
+      wx.showToast({ title: '房间信息已失效，请返回房间', icon: 'none' });
+      return;
+    }
+    try {
+      await ws.connect();
+      await ws.request(
+        'room.join',
+        {
+          roomId: this.roomId,
+          token: session.token,
+          nickname: session.nickname || '',
+        },
+        { expectRoomId: this.roomId }
+      );
+      const state = ws.getLatestState();
+      if (state && state.roomId === this.roomId) this.applyState(state);
+    } catch (error) {
+      if (error.code === 'ROOM_NOT_FOUND' || error.code === 'NOT_IN_ROOM') {
+        app.clearSession();
+        wx.reLaunch({ url: '/pages/lobby/lobby' });
+        return;
+      }
+      showLocalError(error, '恢复房间失败，请返回房间');
+    }
+  },
+
+  onHide() {
+    if (this.unsubscribe) {
+      this.unsubscribe();
+      this.unsubscribe = null;
+    }
+  },
+
+  onUnload() {
+    if (this.unsubscribe) {
+      this.unsubscribe();
+      this.unsubscribe = null;
+    }
+  },
+
+  handleMessage(message) {
+    if (message.type === 'state') {
+      if (message.payload && message.payload.roomId === this.roomId) {
+        this.applyState(message.payload);
+      }
+    } else if (message.type === 'error') {
+      const info = message.payload || {};
+      if (info.message) wx.showToast({ title: info.message, icon: 'none' });
+      this.setData({ sending: false });
+    }
+  },
+
+  applyState(state) {
+    const game = state.game || {};
+    const players = state.players || [];
+    const rawCurrent = game.current || null;
+    const current = rawCurrent
+      ? {
+          key: rawCurrent.id || `${rawCurrent.kind}-${rawCurrent.text}`,
+          kind: rawCurrent.kind,
+          kindName: rawCurrent.kindName || KIND_NAMES[rawCurrent.kind] || '',
+          text: rawCurrent.text,
+          custom: !!rawCurrent.custom,
+          byName: findName(players, rawCurrent.byPlayerId) || '玩家',
+        }
+      : null;
+
+    const history = game.history || [];
+    const historyView = history
+      .slice(-8)
+      .reverse()
+      .map((item, index) => ({
+        key: `${history.length - index}-${item.kind}-${item.text}`,
+        kind: item.kind,
+        kindName: KIND_NAMES[item.kind] || '',
+        text: item.text,
+        byName: findName(players, item.byPlayerId) || '玩家',
+      }));
+
+    const rawCounts = game.counts || {};
+    const toCount = (kind) => {
+      const item = rawCounts[kind] || {};
+      return {
+        kindName: item.kindName || KIND_NAMES[kind],
+        total: item.total || 0,
+        remaining: item.remaining || 0,
+      };
+    };
+
+    this.setData({
+      phase: state.phase,
+      current,
+      counts: { truth: toCount('truth'), dare: toCount('dare') },
+      historyView,
+      historyCount: game.historyCount || 0,
+      customCount: game.customCount || 0,
+      isHost: state.you.isHost,
+      sending: false,
+    });
+  },
+
+  draw(kind) {
+    if (this.data.sending) return;
+    this.setData({ sending: true });
+    ws.send('game.action', { action: 'draw', kind }).catch((error) => {
+      this.setData({ sending: false });
+      showLocalError(error, '抽卡失败');
+    });
+  },
+
+  onDrawTruth() {
+    this.draw('truth');
+  },
+
+  onDrawDare() {
+    this.draw('dare');
+  },
+
+  onDrawRandom() {
+    this.draw('any');
+  },
+
+  onCustomKindTap(e) {
+    const kind = e.currentTarget.dataset.kind;
+    if (kind === 'truth' || kind === 'dare') this.setData({ customKind: kind });
+  },
+
+  onCustomInput(e) {
+    this.setData({ customText: String((e && e.detail && e.detail.value) || '') });
+  },
+
+  onAddCustom() {
+    if (this.data.sending) return;
+    const text = (this.data.customText || '').trim();
+    if (text.length < 2 || text.length > 60) {
+      wx.showToast({ title: '题目需要 2~60 个字', icon: 'none' });
+      return;
+    }
+    this.setData({ sending: true });
+    ws.send('game.action', { action: 'add', kind: this.data.customKind, text }).catch(
+      (error) => {
+        this.setData({ sending: false });
+        showLocalError(error, '添加失败');
+      }
+    );
+    this.setData({ customText: '' });
+  },
+
+  onRestartTap() {
+    ws.send('game.start', {}).catch((error) => {
+      showLocalError(error, '操作失败');
+    });
+  },
+
+  onBackTap() {
+    wx.navigateBack({
+      fail: () => {
+        wx.reLaunch({ url: `/pages/room/room?roomId=${this.roomId}` });
+      },
+    });
+  },
+});

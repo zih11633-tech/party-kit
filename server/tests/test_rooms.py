@@ -472,3 +472,205 @@ def test_join_finished_room_has_distinct_error(monkeypatch) -> None:
         error = recv_error(third_ws)
         assert error["code"] == "ROOM_FINISHED"
         assert "已结束" in error["message"]
+
+
+# ---------- M2 玩法接入测试（真心话大冒险 / 狼人杀） ----------
+
+
+def send_create_game(ws, game_type: str, nickname: str = "房主") -> None:
+    ws.send_json(
+        {
+            "type": "room.create",
+            "seq": 1,
+            "payload": {"nickname": nickname, "gameType": game_type},
+        }
+    )
+
+
+def test_create_room_rejects_unsupported_game() -> None:
+    with client.websocket_connect("/ws") as ws:
+        send_create_game(ws, "chess")
+        error = recv_error(ws)
+        assert error["code"] == "UNSUPPORTED_GAME"
+
+
+def test_truth_room_draw_and_custom_question() -> None:
+    with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
+        "/ws"
+    ) as guest_ws:
+        send_create_game(host_ws, "truth")
+        host_state = recv_state(host_ws)
+        room_id = host_state["roomId"]
+        send_join(guest_ws, room_id, nickname="小明")
+        recv_state(host_ws)
+        recv_state(guest_ws)
+
+        guest_ws.send_json({"type": "player.ready", "seq": 3, "payload": {"ready": True}})
+        recv_state(host_ws)
+        recv_state(guest_ws)
+
+        host_ws.send_json({"type": "game.start", "seq": 4, "payload": {}})
+        host_state = recv_state(host_ws)
+        guest_state = recv_state(guest_ws)
+        assert host_state["phase"] == "playing"
+        game = host_state["game"]
+        assert game["current"] is None
+        assert game["counts"]["truth"]["total"] == 20
+        assert game["counts"]["dare"]["total"] == 20
+        assert "deck" not in game
+
+        # 客人抽一张真心话，两端同步
+        guest_ws.send_json(
+            {"type": "game.action", "seq": 5, "payload": {"action": "draw", "kind": "truth"}}
+        )
+        host_state = recv_state(host_ws)
+        guest_state = recv_state(guest_ws)
+        current = host_state["game"]["current"]
+        assert current["kind"] == "truth"
+        assert current["text"]
+        assert current["byPlayerId"] == guest_state["you"]["playerId"]
+        assert host_state["game"]["counts"]["truth"]["remaining"] == 19
+
+        # 房间内自定义题目：只进本房间牌堆
+        guest_ws.send_json(
+            {
+                "type": "game.action",
+                "seq": 6,
+                "payload": {"action": "add", "kind": "dare", "text": "学猫叫三声"},
+            }
+        )
+        host_state = recv_state(host_ws)
+        recv_state(guest_ws)
+        assert host_state["game"]["customCount"] == 1
+        assert host_state["game"]["counts"]["dare"]["total"] == 21
+
+        # 非法动作返回错误码
+        guest_ws.send_json(
+            {"type": "game.action", "seq": 7, "payload": {"action": "add", "kind": "x", "text": "有效题目"}}
+        )
+        error = recv_error(guest_ws)
+        assert error["code"] == "INVALID_KIND"
+
+
+def test_werewolf_requires_enough_players() -> None:
+    with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
+        "/ws"
+    ) as guest_ws:
+        send_create_game(host_ws, "werewolf")
+        host_state = recv_state(host_ws)
+        send_join(guest_ws, host_state["roomId"], nickname="小明")
+        recv_state(host_ws)
+        recv_state(guest_ws)
+        guest_ws.send_json({"type": "player.ready", "seq": 3, "payload": {"ready": True}})
+        recv_state(host_ws)
+        recv_state(guest_ws)
+
+        host_ws.send_json({"type": "game.start", "seq": 4, "payload": {}})
+        error = recv_error(host_ws)
+        assert error["code"] == "NEED_MORE_PLAYERS"
+        assert "6" in error["message"]
+
+
+def test_werewolf_room_roles_and_host_flow() -> None:
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        host_ws = stack.enter_context(client.websocket_connect("/ws"))
+        guests = [
+            stack.enter_context(client.websocket_connect("/ws")) for _ in range(6)
+        ]
+        send_create_game(host_ws, "werewolf")
+        host_state = recv_state(host_ws)
+        room_id = host_state["roomId"]
+
+        joined = [host_ws]
+        for index, gws in enumerate(guests):
+            send_join(gws, room_id, nickname=f"玩家{index + 1}")
+            for ws in joined:
+                recv_state(ws)
+            recv_state(gws)
+            joined.append(gws)
+
+        for gws in guests:
+            gws.send_json({"type": "player.ready", "seq": 3, "payload": {"ready": True}})
+            for ws in joined:
+                recv_state(ws)
+
+        host_ws.send_json({"type": "game.start", "seq": 4, "payload": {}})
+        states = {id(ws): recv_state(ws) for ws in joined}
+        host_state = states[id(host_ws)]
+        assert host_state["phase"] == "night"
+        game = host_state["game"]
+        assert game["boardSize"] == 6
+        assert len(game["roles"]) == 6
+        assert game["roleCounts"]["werewolf"] == 2
+        assert game["yourRole"] is None
+        assert game["phaseName"] == "夜晚"
+
+        guest_state = states[id(guests[0])]
+        guest_game = guest_state["game"]
+        assert "roles" not in guest_game
+        assert "roleCounts" not in guest_game
+        assert guest_game["yourRole"] in {"werewolf", "seer", "witch", "villager"}
+        assert guest_game["yourRoleName"]
+        guest_id = guest_state["you"]["playerId"]
+
+        # 非主持人不能操作
+        guests[0].send_json(
+            {"type": "game.action", "seq": 5, "payload": {"action": "phase.next"}}
+        )
+        error = recv_error(guests[0])
+        assert error["code"] == "NOT_HOST"
+
+        # 主持人推进到白天并开启 60 秒倒计时
+        host_ws.send_json(
+            {"type": "game.action", "seq": 6, "payload": {"action": "phase.next"}}
+        )
+        for ws in joined:
+            recv_state(ws)
+        host_ws.send_json(
+            {
+                "type": "game.action",
+                "seq": 7,
+                "payload": {"action": "timer.start", "seconds": 60},
+            }
+        )
+        states = {id(ws): recv_state(ws) for ws in joined}
+        assert states[id(host_ws)]["phase"] == "day"
+        timer = states[id(guests[0])]["game"]["timer"]
+        assert timer["running"] is True
+        assert timer["totalSeconds"] == 60
+        assert timer["remainingMs"] > 0
+
+        # 暂停后倒计时冻结
+        host_ws.send_json(
+            {"type": "game.action", "seq": 8, "payload": {"action": "timer.pause"}}
+        )
+        states = {id(ws): recv_state(ws) for ws in joined}
+        paused = states[id(guests[0])]["game"]["timer"]
+        assert paused["running"] is False
+        assert paused["endsAt"] is None
+
+        # 推进到投票并放逐一名玩家
+        host_ws.send_json(
+            {"type": "game.action", "seq": 9, "payload": {"action": "phase.next"}}
+        )
+        states = {id(ws): recv_state(ws) for ws in joined}
+        assert states[id(host_ws)]["phase"] == "voting"
+        assert states[id(host_ws)]["game"]["timer"] is None, "阶段切换应清空上一阶段倒计时"
+        host_ws.send_json(
+            {
+                "type": "game.action",
+                "seq": 10,
+                "payload": {"action": "vote.result", "targetId": guest_id},
+            }
+        )
+        states = {id(ws): recv_state(ws) for ws in joined}
+        host_state = states[id(host_ws)]
+        assert host_state["phase"] in {"night", "finished"}
+        assert guest_id in host_state["game"]["eliminated"]
+        assert host_state["game"]["round"] == 2
+        # 被放逐玩家的视角：自己仍能看到自己的身份，且已不在存活列表
+        eliminated_view = states[id(guests[0])]["game"]
+        assert eliminated_view["yourRole"] is not None
+        assert guest_id not in eliminated_view["aliveIds"]

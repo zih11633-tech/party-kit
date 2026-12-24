@@ -2,7 +2,29 @@ const ws = require('../../utils/ws');
 
 const GAME_NAMES = {
   bomb: '数字炸弹',
+  truth: '真心话大冒险',
+  werewolf: '狼人杀助手',
 };
+
+// 各玩法对应的对局页面
+const GAME_PAGES = {
+  bomb: '/pages/bomb/bomb',
+  truth: '/pages/truth/truth',
+  werewolf: '/pages/werewolf/werewolf',
+};
+
+// 处于对局中的阶段（狼人杀是 night/day/voting，数字炸弹与真心话是 playing）
+const IN_GAME_PHASES = ['playing', 'night', 'day', 'voting'];
+
+function isInGame(phase) {
+  return IN_GAME_PHASES.indexOf(phase) >= 0;
+}
+
+function phaseText(phase) {
+  if (phase === 'waiting') return '等待开始';
+  if (phase === 'finished') return '本局结束';
+  return '游戏进行中';
+}
 
 // 服务端业务错误（带 code）已由 handleMessage 统一 toast，这里只提示连接/超时等本地错误，避免弹两次。
 function showLocalError(error, fallback) {
@@ -16,6 +38,8 @@ Page({
     gameType: 'bomb',
     gameName: '数字炸弹',
     phase: 'waiting',
+    phaseLabel: '等待开始',
+    inGame: false,
     players: [],
     isHost: false,
     myPlayerId: '',
@@ -110,16 +134,19 @@ Page({
     const othersReady = state.players
       .filter((p) => p.playerId !== state.hostId)
       .every((p) => p.ready);
+    const inGame = isInGame(state.phase);
     const canStart =
       state.you.isHost &&
       state.players.length >= 2 &&
       othersReady &&
-      state.phase !== 'playing';
+      !inGame;
 
     this.setData({
       gameType: state.gameType,
       gameName: GAME_NAMES[state.gameType] || '聚会玩法',
       phase: state.phase,
+      phaseLabel: phaseText(state.phase),
+      inGame,
       players: state.players,
       isHost: state.you.isHost,
       myPlayerId,
@@ -129,10 +156,10 @@ Page({
 
     const previous = this.lastPhase;
     this.lastPhase = state.phase;
-    if (state.phase === 'playing' && previous !== 'playing' && !this.navigating) {
+    if (inGame && !isInGame(previous) && !this.navigating) {
       this.navigating = true;
       wx.navigateTo({
-        url: `/pages/bomb/bomb?roomId=${state.roomId}`,
+        url: `${GAME_PAGES[state.gameType] || GAME_PAGES.bomb}?roomId=${state.roomId}`,
         complete: () => {
           setTimeout(() => {
             this.navigating = false;
@@ -156,7 +183,9 @@ Page({
   },
 
   onBackToGame() {
-    wx.navigateTo({ url: `/pages/bomb/bomb?roomId=${this.roomId}` });
+    wx.navigateTo({
+      url: `${GAME_PAGES[this.data.gameType] || GAME_PAGES.bomb}?roomId=${this.roomId}`,
+    });
   },
 
   onCopyRoomId() {

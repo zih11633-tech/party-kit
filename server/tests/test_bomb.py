@@ -15,16 +15,16 @@ def test_start_game_requires_two_players() -> None:
 
 def test_start_game_validates_range() -> None:
     with pytest.raises(bomb.GameError) as exc_info:
-        bomb.start_game(["p1", "p2"], "p1", low=50, high=10)
+        bomb.start_game(["p1", "p2"], "p1", {"low": 50, "high": 10})
     assert exc_info.value.code == "INVALID_RANGE"
 
     with pytest.raises(bomb.GameError) as exc_info:
-        bomb.start_game(["p1", "p2"], "p1", low=1, high=5000)
+        bomb.start_game(["p1", "p2"], "p1", {"low": 1, "high": 5000})
     assert exc_info.value.code == "INVALID_RANGE"
 
 
 def test_apply_action_shrinks_range_and_switches_turn() -> None:
-    game = bomb.start_game(["p1", "p2"], "p1", low=1, high=100)
+    game = bomb.start_game(["p1", "p2"], "p1", {"low": 1, "high": 100})
     game["bomb"] = 50
 
     phase = bomb.apply_action(game, ["p1", "p2"], "p1", "guess", {"number": 25})
@@ -41,7 +41,7 @@ def test_apply_action_shrinks_range_and_switches_turn() -> None:
 
 
 def test_apply_action_rejects_invalid_inputs() -> None:
-    game = bomb.start_game(["p1", "p2"], "p1", low=1, high=100)
+    game = bomb.start_game(["p1", "p2"], "p1", {"low": 1, "high": 100})
     game["bomb"] = 50
 
     with pytest.raises(bomb.GameError) as exc_info:
@@ -62,7 +62,7 @@ def test_apply_action_rejects_invalid_inputs() -> None:
 
 
 def test_public_snapshot_hides_bomb_until_finished() -> None:
-    game = bomb.start_game(["p1", "p2"], "p1", low=1, high=100)
+    game = bomb.start_game(["p1", "p2"], "p1", {"low": 1, "high": 100})
     game["bomb"] = 50
 
     playing_snapshot = bomb.public_snapshot(game, "playing")

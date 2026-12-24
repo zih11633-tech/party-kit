@@ -1,0 +1,185 @@
+.count-panel {
+  display: flex;
+  align-items: center;
+}
+
+.count-item {
+  flex: 1;
+  text-align: center;
+}
+
+.count-divider {
+  width: 1rpx;
+  height: 72rpx;
+  background: #f0f2f5;
+}
+
+.count-name {
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.truth-name {
+  color: #2f6bff;
+}
+
+.dare-name {
+  color: #e5533d;
+}
+
+.count-num {
+  margin-top: 8rpx;
+  color: #20242a;
+  font-size: 40rpx;
+  font-weight: 700;
+}
+
+.card-panel {
+  min-height: 320rpx;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-left: 12rpx solid #dfe5ee;
+}
+
+.card-truth {
+  border-left-color: #2f6bff;
+}
+
+.card-dare {
+  border-left-color: #e5533d;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+
+.card-kind {
+  padding: 6rpx 18rpx;
+  color: #ffffff;
+  font-size: 24rpx;
+  background: #2f6bff;
+  border-radius: 999rpx;
+}
+
+.card-dare .card-kind {
+  background: #e5533d;
+}
+
+.card-tag {
+  margin-left: 16rpx;
+  padding: 6rpx 16rpx;
+  color: #8a6d1f;
+  font-size: 22rpx;
+  background: #fdf3d8;
+  border-radius: 999rpx;
+}
+
+.card-text {
+  color: #20242a;
+  font-size: 44rpx;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.card-by {
+  margin-top: 24rpx;
+  color: #8a929c;
+  font-size: 26rpx;
+}
+
+.card-empty {
+  color: #9aa1aa;
+  font-size: 30rpx;
+  text-align: center;
+}
+
+.btn-truth {
+  background: #2f6bff;
+  color: #ffffff;
+}
+
+.btn-dare {
+  background: #e5533d;
+  color: #ffffff;
+}
+
+.custom-panel {
+  margin-top: 24rpx;
+}
+
+.kind-row {
+  display: flex;
+  margin-bottom: 20rpx;
+}
+
+.kind-chip {
+  padding: 10rpx 32rpx;
+  margin-right: 16rpx;
+  color: #68717d;
+  font-size: 26rpx;
+  background: #f6f7f9;
+  border-radius: 999rpx;
+}
+
+.chip-active {
+  color: #ffffff;
+  background: #2f6bff;
+}
+
+.custom-row {
+  display: flex;
+  align-items: center;
+}
+
+.custom-input {
+  flex: 1;
+}
+
+.custom-btn {
+  width: 160rpx;
+  margin-left: 16rpx;
+}
+
+.custom-tip {
+  margin-top: 16rpx;
+  color: #8a929c;
+  font-size: 24rpx;
+}
+
+.history-list {
+  border-top: 1rpx solid #f0f2f5;
+}
+
+.history-row {
+  display: flex;
+  align-items: flex-start;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #f0f2f5;
+  font-size: 26rpx;
+}
+
+.history-row:last-child {
+  border-bottom: none;
+}
+
+.history-kind {
+  flex-shrink: 0;
+  width: 96rpx;
+  margin-right: 16rpx;
+  font-size: 22rpx;
+  color: #2f6bff;
+}
+
+.kind-dare {
+  color: #e5533d;
+}
+
+.history-text {
+  flex: 1;
+  color: #4a525c;
+  line-height: 1.5;
+}

@@ -1,0 +1,235 @@
+.head-top {
+  display: flex;
+  align-items: center;
+}
+
+.head-round {
+  color: #20242a;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.head-phase {
+  margin-left: 20rpx;
+  padding: 6rpx 20rpx;
+  color: #ffffff;
+  font-size: 24rpx;
+  background: #2f6bff;
+  border-radius: 999rpx;
+}
+
+.head-board {
+  margin-left: auto;
+  color: #8a929c;
+  font-size: 26rpx;
+}
+
+.head-sub {
+  margin-top: 16rpx;
+  color: #8a929c;
+  font-size: 24rpx;
+}
+
+.winner-panel {
+  text-align: center;
+}
+
+.winner-name {
+  margin-bottom: 24rpx;
+  color: #e5533d;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.winner-wait {
+  color: #8a929c;
+  font-size: 26rpx;
+}
+
+.role-panel {
+  text-align: center;
+  border-top: 8rpx solid #2f6bff;
+}
+
+.role-label {
+  color: #8a929c;
+  font-size: 26rpx;
+}
+
+.role-name {
+  margin: 16rpx 0 20rpx;
+  color: #20242a;
+  font-size: 72rpx;
+  font-weight: 700;
+  letter-spacing: 8rpx;
+}
+
+.role-hint {
+  color: #68717d;
+  font-size: 26rpx;
+  line-height: 1.6;
+}
+
+.timer-panel {
+  text-align: center;
+}
+
+.timer-label {
+  color: #68717d;
+  font-size: 26rpx;
+}
+
+.timer-text {
+  margin: 12rpx 0 24rpx;
+  color: #20242a;
+  font-size: 96rpx;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 4rpx;
+}
+
+.timer-running {
+  color: #2f6bff;
+}
+
+.preset-row {
+  display: flex;
+  justify-content: center;
+}
+
+.preset-chip {
+  padding: 12rpx 28rpx;
+  margin: 0 10rpx;
+  color: #4a525c;
+  font-size: 26rpx;
+  background: #f6f7f9;
+  border-radius: 999rpx;
+}
+
+.preset-active {
+  color: #ffffff;
+  background: #2f6bff;
+}
+
+.timer-row {
+  display: flex;
+  margin-top: 20rpx;
+}
+
+.timer-btn {
+  flex: 1;
+  margin: 0 10rpx;
+}
+
+.timer-tip {
+  color: #9aa1aa;
+  font-size: 24rpx;
+}
+
+.vote-block {
+  margin-top: 8rpx;
+}
+
+.vote-tip {
+  margin-bottom: 16rpx;
+  color: #8a929c;
+  font-size: 24rpx;
+}
+
+.vote-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #f0f2f5;
+}
+
+.vote-name {
+  color: #20242a;
+  font-size: 30rpx;
+}
+
+.vote-btn {
+  width: 160rpx;
+  height: 64rpx;
+  line-height: 64rpx;
+  font-size: 26rpx;
+  margin: 0;
+}
+
+.vote-none {
+  margin-top: 24rpx;
+}
+
+.role-list {
+  border-top: 1rpx solid #f0f2f5;
+}
+
+.role-row {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #f0f2f5;
+}
+
+.role-row:last-child {
+  border-bottom: none;
+}
+
+.role-out {
+  opacity: 0.5;
+}
+
+.role-player {
+  flex: 1;
+  color: #20242a;
+  font-size: 28rpx;
+}
+
+.role-tag {
+  padding: 6rpx 20rpx;
+  font-size: 24rpx;
+  border-radius: 999rpx;
+  background: #eef2f8;
+  color: #4a525c;
+}
+
+.role-werewolf {
+  color: #e5533d;
+  background: #fdeceb;
+}
+
+.role-seer {
+  color: #2f6bff;
+  background: #eef3ff;
+}
+
+.role-witch {
+  color: #7a3fd4;
+  background: #f2ebfc;
+}
+
+.role-villager {
+  color: #4a525c;
+  background: #eef2f8;
+}
+
+.out-tag {
+  margin-left: 16rpx;
+  color: #e5533d;
+  font-size: 22rpx;
+}
+
+.out-list {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.out-chip {
+  padding: 8rpx 20rpx;
+  margin: 0 16rpx 16rpx 0;
+  color: #8a929c;
+  font-size: 26rpx;
+  background: #f6f7f9;
+  border-radius: 999rpx;
+}

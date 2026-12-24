@@ -1,0 +1,73 @@
+<view class="page">
+  <view class="panel count-panel">
+    <view class="count-item">
+      <view class="count-name truth-name">真心话</view>
+      <view class="count-num">{{counts.truth.remaining}} / {{counts.truth.total}}</view>
+    </view>
+    <view class="count-divider"></view>
+    <view class="count-item">
+      <view class="count-name dare-name">大冒险</view>
+      <view class="count-num">{{counts.dare.remaining}} / {{counts.dare.total}}</view>
+    </view>
+  </view>
+
+  <view class="panel card-panel {{current ? 'card-' + current.kind : ''}}">
+    <block wx:if="{{current}}">
+      <view class="card-head">
+        <text class="card-kind">{{current.kindName}}</text>
+        <text wx:if="{{current.custom}}" class="card-tag">自定义</text>
+      </view>
+      <view class="card-text">{{current.text}}</view>
+      <view class="card-by">由 {{current.byName}} 抽到</view>
+    </block>
+    <view wx:else class="card-empty">还没有抽题，点下面的按钮开始吧</view>
+  </view>
+
+  <view class="actions">
+    <button class="btn btn-truth" disabled="{{sending}}" bindtap="onDrawTruth">抽真心话</button>
+    <button class="btn btn-dare" disabled="{{sending}}" bindtap="onDrawDare">抽大冒险</button>
+    <button class="btn btn-secondary" disabled="{{sending}}" bindtap="onDrawRandom">随机抽一张</button>
+  </view>
+
+  <view class="panel custom-panel">
+    <view class="field-label">加一道自己的题（只在当前房间生效）</view>
+    <view class="kind-row">
+      <view
+        class="kind-chip {{customKind === 'truth' ? 'chip-active' : ''}}"
+        data-kind="truth"
+        bindtap="onCustomKindTap"
+      >真心话</view>
+      <view
+        class="kind-chip {{customKind === 'dare' ? 'chip-active' : ''}}"
+        data-kind="dare"
+        bindtap="onCustomKindTap"
+      >大冒险</view>
+    </view>
+    <view class="custom-row">
+      <input
+        class="input custom-input"
+        maxlength="60"
+        placeholder="输入题目（2~60 字）"
+        value="{{customText}}"
+        bindinput="onCustomInput"
+      />
+      <button class="btn btn-primary custom-btn" disabled="{{sending}}" bindtap="onAddCustom">添加</button>
+    </view>
+    <view class="custom-tip" wx:if="{{customCount > 0}}">当前房间已有 {{customCount}} 道自定义题</view>
+  </view>
+
+  <view class="panel" wx:if="{{historyView.length > 0}}">
+    <view class="field-label">最近抽过的题（共 {{historyCount}} 条）</view>
+    <view class="history-list">
+      <view wx:for="{{historyView}}" wx:key="key" class="history-row">
+        <text class="history-kind kind-{{item.kind}}">{{item.kindName}}</text>
+        <text class="history-text">{{item.text}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="actions">
+    <button wx:if="{{isHost}}" class="btn btn-secondary" bindtap="onRestartTap">重新洗牌</button>
+    <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
+  </view>
+</view>

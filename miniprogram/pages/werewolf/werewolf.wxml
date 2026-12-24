@@ -1,0 +1,90 @@
+<view class="page">
+  <view class="panel head-panel">
+    <view class="head-top">
+      <text class="head-round">第 {{round}} 轮</text>
+      <text class="head-phase">{{phaseName}}</text>
+      <text class="head-board" wx:if="{{boardSize > 0}}">{{boardSize}} 人局</text>
+    </view>
+    <view class="head-sub" wx:if="{{isHost}}">你是主持人（上帝），不参与身份分配</view>
+    <view class="head-sub" wx:else>只显示你自己的身份，请勿给别人看</view>
+  </view>
+
+  <view class="panel winner-panel" wx:if="{{winner}}">
+    <view class="winner-name">{{winnerName}}</view>
+    <button wx:if="{{isHost}}" class="btn btn-primary" bindtap="onRestartTap">再来一局</button>
+    <view wx:else class="winner-wait">等待主持人开始新一局…</view>
+  </view>
+
+  <!-- 玩家视角：自己的身份牌 -->
+  <view class="panel role-panel" wx:if="{{!isHost}}">
+    <view class="role-label">你的身份</view>
+    <view class="role-name">{{yourRoleName || '—'}}</view>
+    <view class="role-hint">{{yourRoleHint}}</view>
+  </view>
+
+  <!-- 倒计时 -->
+  <view class="panel timer-panel" wx:if="{{!winner}}">
+    <view class="timer-label">
+      {{phase === 'night' ? '夜晚行动计时' : phase === 'day' ? '发言倒计时' : phase === 'voting' ? '投票倒计时' : '倒计时'}}
+    </view>
+    <view class="timer-text {{timerRunning ? 'timer-running' : ''}}">{{timerHasValue ? timerText : '--:--'}}</view>
+    <view class="timer-controls" wx:if="{{isHost}}">
+      <view class="preset-row">
+        <view
+          wx:for="{{presets}}"
+          wx:key="*this"
+          class="preset-chip {{timerTotalSeconds === item ? 'preset-active' : ''}}"
+          data-seconds="{{item}}"
+          bindtap="onTimerPreset"
+        >{{item}} 秒</view>
+      </view>
+      <view class="timer-row" wx:if="{{timerHasValue}}">
+        <button wx:if="{{timerRunning}}" class="btn btn-secondary timer-btn" bindtap="onTimerPause">暂停</button>
+        <button wx:else class="btn btn-primary timer-btn" bindtap="onTimerResume">继续</button>
+        <button class="btn btn-ghost timer-btn" bindtap="onTimerClear">清除</button>
+      </view>
+    </view>
+    <view class="timer-tip" wx:if="{{!isHost}}">倒计时由主持人控制，到时请提醒主持人</view>
+  </view>
+
+  <!-- 主持人：流程控制 -->
+  <view class="panel" wx:if="{{isHost && !winner}}">
+    <view class="field-label">流程控制</view>
+    <button wx:if="{{canNext}}" class="btn btn-primary" bindtap="onNextPhase">{{nextLabel}}</button>
+    <view wx:if="{{canVote}}" class="vote-block">
+      <view class="vote-tip">现场投票结束后，选择被放逐的玩家</view>
+      <block wx:for="{{roleView}}" wx:key="playerId">
+        <view wx:if="{{item.alive}}" class="vote-row">
+          <text class="vote-name">{{item.nickname}}</text>
+          <button class="btn btn-secondary vote-btn" data-id="{{item.playerId}}" bindtap="onVoteOut">放逐</button>
+        </view>
+      </block>
+      <button class="btn btn-secondary vote-none" bindtap="onVoteNoOne">本轮无人出局</button>
+    </view>
+    <view wx:if="{{!canNext && !canVote}}" class="vote-tip">当前阶段无待办操作</view>
+  </view>
+
+  <!-- 主持人：全场身份总览 -->
+  <view class="panel" wx:if="{{isHost && roleView.length > 0}}">
+    <view class="field-label">全场身份（仅主持人可见）</view>
+    <view class="role-list">
+      <view wx:for="{{roleView}}" wx:key="playerId" class="role-row {{item.alive ? '' : 'role-out'}}">
+        <text class="role-player">{{item.nickname}}</text>
+        <text class="role-tag role-{{item.role}}">{{item.roleName}}</text>
+        <text wx:if="{{!item.alive}}" class="out-tag">已出局</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 出局记录 -->
+  <view class="panel" wx:if="{{eliminatedView.length > 0}}">
+    <view class="field-label">已出局（存活 {{aliveCount}} 人）</view>
+    <view class="out-list">
+      <text wx:for="{{eliminatedView}}" wx:key="key" class="out-chip">{{item.name}}</text>
+    </view>
+  </view>
+
+  <view class="actions">
+    <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
+  </view>
+</view>

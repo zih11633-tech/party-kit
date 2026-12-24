@@ -1,0 +1,191 @@
+"""M2 端到端冒烟：真实 uvicorn 进程 + 真实 WebSocket 客户端。
+
+用法：
+  1. 终端 A：python -m uvicorn server.main:app --port 8010
+  2. 终端 B：python scripts/smoke_m2.py [ws://127.0.0.1:8010/ws]
+
+覆盖：真心话大冒险（抽题不重复 + 自定义题）与狼人杀助手（主持人发身份 + 玩家视角隔离 + 阶段/计时/放逐）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+
+import websockets
+
+URL = sys.argv[1] if len(sys.argv) > 1 else "ws://127.0.0.1:8010/ws"
+
+
+class Client:
+    def __init__(self, ws, name: str) -> None:
+        self.ws = ws
+        self.name = name
+        self.seq = 0
+
+    async def send(self, msg_type: str, payload: dict) -> None:
+        self.seq += 1
+        await self.ws.send(
+            json.dumps({"type": msg_type, "seq": self.seq, "payload": payload, "ts": 0})
+        )
+
+    async def recv_state(self) -> dict:
+        while True:
+            raw = await asyncio.wait_for(self.ws.recv(), timeout=5)
+            msg = json.loads(raw)
+            if msg["type"] == "state":
+                return msg["payload"]
+            if msg["type"] == "error":
+                raise AssertionError(f"{self.name} 收到 error：{msg['payload']}")
+
+    async def recv_error(self) -> dict:
+        while True:
+            raw = await asyncio.wait_for(self.ws.recv(), timeout=5)
+            msg = json.loads(raw)
+            if msg["type"] == "error":
+                return msg["payload"]
+            if msg["type"] == "state":
+                continue
+
+
+async def drain(clients: list[Client]) -> dict[str, dict]:
+    """读取每个客户端一条 state，返回 {name: state}。"""
+    result = {}
+    for client in clients:
+        result[client.name] = await client.recv_state()
+    return result
+
+
+async def smoke_truth() -> None:
+    host_ws = await websockets.connect(URL)
+    guest_ws = await websockets.connect(URL)
+    host = Client(host_ws, "host")
+    guest = Client(guest_ws, "guest")
+    both = [host, guest]
+
+    await host.send("room.create", {"nickname": "房主", "gameType": "truth"})
+    host_state = await host.recv_state()
+    room_id = host_state["roomId"]
+
+    await guest.send("room.join", {"roomId": room_id, "nickname": "小明"})
+    await drain(both)
+    await guest.send("player.ready", {"ready": True})
+    await drain(both)
+    await host.send("game.start", {})
+    states = await drain(both)
+    game = states["host"]["game"]
+    assert game["counts"]["truth"]["total"] == 20
+    assert game["counts"]["dare"]["total"] == 20
+    print("[truth 1] 开局成功，题库 20 真心话 + 20 大冒险")
+
+    texts = set()
+    for _ in range(3):
+        await guest.send("game.action", {"action": "draw", "kind": "truth"})
+        states = await drain(both)
+        current = states["host"]["game"]["current"]
+        assert states["guest"]["game"]["current"]["text"] == current["text"]
+        texts.add(current["text"])
+    assert len(texts) == 3, "三次抽题不应重复"
+    assert states["host"]["game"]["counts"]["truth"]["remaining"] == 17
+    print(f"[truth 2] 连抽 3 张真心话不重复：{sorted(texts)}")
+
+    await guest.send(
+        "game.action", {"action": "add", "kind": "dare", "text": "学猫叫三声"}
+    )
+    states = await drain(both)
+    assert states["host"]["game"]["customCount"] == 1
+    assert states["host"]["game"]["counts"]["dare"]["total"] == 21
+    print("[truth 3] 房间内自定义题生效")
+
+    await host_ws.close()
+    await guest_ws.close()
+
+
+async def smoke_werewolf() -> None:
+    sockets = [await websockets.connect(URL) for _ in range(7)]
+    host = Client(sockets[0], "host")
+    guests = [Client(sockets[i], "p%d" % i) for i in range(1, 7)]
+    joined = [host]
+
+    await host.send("room.create", {"nickname": "主持人", "gameType": "werewolf"})
+    host_state = await host.recv_state()
+    room_id = host_state["roomId"]
+
+    for guest in guests:
+        await guest.send("room.join", {"roomId": room_id, "nickname": guest.name})
+        await drain(joined)
+        await guest.recv_state()
+        joined.append(guest)
+
+    for guest in guests:
+        await guest.send("player.ready", {"ready": True})
+        await drain(joined)
+
+    await host.send("game.start", {})
+    states = await drain(joined)
+    host_game = states["host"]["game"]
+    assert states["host"]["phase"] == "night"
+    assert len(host_game["roles"]) == 6
+    assert host_game["roleCounts"] == {
+        "werewolf": 2,
+        "seer": 1,
+        "witch": 1,
+        "villager": 2,
+    }
+    print("[wolf 1] 6 人局发身份完成：2 狼 1 预言家 1 女巫 2 平民")
+
+    roles_seen = []
+    for guest in guests:
+        game = states[guest.name]["game"]
+        assert "roles" not in game, "玩家视角不能拿到全场身份"
+        assert "roleCounts" not in game
+        assert game["yourRoleName"]
+        roles_seen.append(game["yourRole"])
+    assert sorted(roles_seen) == sorted(
+        ["werewolf", "werewolf", "seer", "witch", "villager", "villager"]
+    )
+    print("[wolf 2] 玩家视角只含自己身份，6 人身份分布正确")
+
+    # 非主持人操作被拒
+    await guests[0].send("game.action", {"action": "phase.next"})
+    error = await guests[0].recv_error()
+    assert error["code"] == "NOT_HOST"
+    print("[wolf 3] 非主持人操作被拒：NOT_HOST")
+
+    # 主持人推进到白天并开 60 秒倒计时
+    await host.send("game.action", {"action": "phase.next"})
+    states = await drain(joined)
+    assert states["host"]["phase"] == "day"
+    await host.send("game.action", {"action": "timer.start", "seconds": 60})
+    states = await drain(joined)
+    timer = states["p1"]["game"]["timer"]
+    assert timer["running"] is True and timer["totalSeconds"] == 60
+    print("[wolf 4] 白天倒计时已同步到所有客户端")
+
+    # 进入投票并放逐 p1
+    await host.send("game.action", {"action": "phase.next"})
+    states = await drain(joined)
+    assert states["host"]["phase"] == "voting"
+    p1_id = states["p1"]["you"]["playerId"]
+    await host.send("game.action", {"action": "vote.result", "targetId": p1_id})
+    states = await drain(joined)
+    host_state = states["host"]
+    assert p1_id in host_state["game"]["eliminated"]
+    assert host_state["phase"] in {"night", "finished"}
+    assert host_state["game"]["round"] == 2
+    assert p1_id not in states["p1"]["game"]["aliveIds"]
+    print(f"[wolf 5] 放逐成功，进入第 2 轮，phase={host_state['phase']}")
+
+    for ws in sockets:
+        await ws.close()
+
+
+async def main() -> None:
+    await smoke_truth()
+    await smoke_werewolf()
+    print("SMOKE M2 OK")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

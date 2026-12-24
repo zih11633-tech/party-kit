@@ -8,9 +8,11 @@ from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from .games import bomb
+from .games import bomb, truth, werewolf
 from .room_manager import RoomError, RoomManager
 from .ws_manager import manager as connections
+
+GAME_ERRORS = (RoomError, bomb.GameError, truth.GameError, werewolf.GameError)
 
 
 APP_NAME = "party-kit-api"
@@ -142,7 +144,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
             try:
                 handled = await _dispatch(websocket, message_type, payload)
-            except (RoomError, bomb.GameError) as exc:
+            except GAME_ERRORS as exc:
                 await connections.send_json(
                     websocket, make_error(exc.code, exc.message, seq)
                 )

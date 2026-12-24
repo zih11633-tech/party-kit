@@ -14,13 +14,21 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from .games import bomb
+from .games import bomb, truth, werewolf
 
-MAX_PLAYERS = 8
+MAX_PLAYERS = 9
 ROOM_ID_LENGTH = 6
 ROOM_TTL_SECONDS = 2 * 3600
 NICKNAME_MAX_LENGTH = 12
-SUPPORTED_GAMES = {"bomb": "数字炸弹"}
+SUPPORTED_GAMES = {
+    "bomb": "数字炸弹",
+    "truth": "真心话大冒险",
+    "werewolf": "狼人杀",
+}
+GAME_MODULES = {"bomb": bomb, "truth": truth, "werewolf": werewolf}
+# 各玩法进入对局后的阶段名（用于判断是否“游戏进行中”）
+IN_GAME_PHASES = {"playing", "night", "day", "voting"}
+FINISHED_PHASE = "finished"
 
 
 class RoomError(Exception):
@@ -141,7 +149,16 @@ class RoomManager:
                 }
                 for p in room.players
             ],
-            "game": bomb.public_snapshot(room.game, room.phase) if room.game else None,
+            "game": (
+                GAME_MODULES[room.game_type].public_snapshot(
+                    room.game,
+                    room.phase,
+                    viewer_id=player.player_id,
+                    is_host=player.player_id == room.host_id,
+                )
+                if room.game
+                else None
+            ),
             "you": {
                 "playerId": player.player_id,
                 "isHost": player.player_id == room.host_id,
@@ -233,9 +250,9 @@ class RoomManager:
             if websocket in self._sessions:
                 await self._leave_locked(websocket)
 
-            if room.phase == "playing":
+            if room.phase in IN_GAME_PHASES:
                 raise RoomError("ROOM_PLAYING", "房间正在游戏中，暂时无法加入")
-            if room.phase == "finished":
+            if room.phase == FINISHED_PHASE:
                 raise RoomError("ROOM_FINISHED", "本局已结束，请等待房主开始新一局")
             if len(room.players) >= MAX_PLAYERS:
                 raise RoomError("ROOM_FULL", "房间人数已满")
@@ -294,8 +311,12 @@ class RoomManager:
             new_host = room.players[0]
             room.host_id = new_host.player_id
             new_host.ready = True
+            # 房主离开即主持人更换：同步给玩法状态（狼人杀主持人操作权限）
+            if room.game.get("hostId") == player.player_id:
+                room.game["hostId"] = new_host.player_id
         if (
-            room.phase == "playing"
+            room.game_type == "bomb"
+            and room.phase in IN_GAME_PHASES
             and room.game.get("currentPlayerId") == player.player_id
         ):
             room.game["currentPlayerId"] = room.players[0].player_id
@@ -337,7 +358,7 @@ class RoomManager:
             room, player = self._session(websocket)
             if player.player_id != room.host_id:
                 raise RoomError("NOT_HOST", "只有房主可以开始游戏")
-            if room.phase == "playing":
+            if room.phase in IN_GAME_PHASES:
                 raise RoomError("GAME_RUNNING", "游戏正在进行中")
             if len(room.players) < 2:
                 raise RoomError("NEED_MORE_PLAYERS", "至少需要 2 名玩家才能开始")
@@ -345,10 +366,10 @@ class RoomManager:
                 not p.ready for p in room.players if p.player_id != room.host_id
             ):
                 raise RoomError("NOT_READY", "还有玩家未准备")
-            low = payload.get("low", bomb.DEFAULT_LOW)
-            high = payload.get("high", bomb.DEFAULT_HIGH)
-            room.game = bomb.start_game(room.player_ids(), room.host_id, low, high)
-            room.phase = "playing"
+            module = GAME_MODULES[room.game_type]
+            room.game = module.start_game(room.player_ids(), room.host_id, payload)
+            # 各玩法可自定义初始阶段（狼人杀为 night），其余默认 playing
+            room.phase = room.game.get("phase") or "playing"
             room.updated_at = time.time()
             await self._broadcast_state(room)
 
@@ -357,11 +378,12 @@ class RoomManager:
     ) -> None:
         async with self._lock:
             room, player = self._session(websocket)
-            if room.phase != "playing" or not room.game:
+            if room.phase not in IN_GAME_PHASES or not room.game:
                 raise RoomError("GAME_NOT_PLAYING", "当前没有进行中的游戏")
             if not isinstance(action, str):
                 raise RoomError("UNKNOWN_ACTION", "缺少有效的 action")
-            room.phase = bomb.apply_action(
+            module = GAME_MODULES[room.game_type]
+            room.phase = module.apply_action(
                 room.game,
                 room.player_ids(),
                 player.player_id,

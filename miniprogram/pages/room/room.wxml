@@ -8,9 +8,7 @@
   <view class="panel">
     <view class="panel-header">
       <view class="panel-title">{{gameName}}</view>
-      <view class="phase-tag">
-        {{phase === 'waiting' ? '等待开始' : phase === 'playing' ? '游戏进行中' : '本局结束'}}
-      </view>
+      <view class="phase-tag">{{phaseLabel}}</view>
     </view>
     <view class="player-list">
       <view wx:for="{{players}}" wx:key="playerId" class="player-row">
@@ -27,7 +25,7 @@
   </view>
 
   <view class="actions">
-    <button wx:if="{{phase === 'playing'}}" class="btn btn-primary" bindtap="onBackToGame">进入游戏</button>
+    <button wx:if="{{inGame}}" class="btn btn-primary" bindtap="onBackToGame">进入游戏</button>
     <button
       wx:if="{{!isHost && phase === 'waiting'}}"
       class="btn {{myReady ? 'btn-secondary' : 'btn-primary'}}"
@@ -47,7 +45,10 @@
     <button class="btn btn-ghost" bindtap="onLeaveTap">离开房间</button>
   </view>
 
-  <view class="hint" wx:if="{{isHost && phase !== 'playing' && !canStart}}">
-    至少 2 名玩家，且所有成员准备后才能开始
+  <view class="hint" wx:if="{{isHost && !inGame && !canStart}}">
+    {{gameType === 'werewolf' ? '狼人杀需要 6~8 名玩家（不含房主，房主当主持人），且所有成员准备后才能开始' : '至少 2 名玩家，且所有成员准备后才能开始'}}
+  </view>
+  <view class="hint" wx:if="{{gameType === 'werewolf' && isHost && inGame}}">
+    你是主持人，身份分配与倒计时在游戏页操作
   </view>
 </view>
