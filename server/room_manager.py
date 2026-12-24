@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from .games import bomb, truth, werewolf
+from .games import bomb, truth, werewolf, doudizhu
 
 MAX_PLAYERS = 9
 WEREWOLF_MAX_ROOM_PLAYERS = werewolf.MAX_ROLE_PLAYERS
@@ -25,8 +25,9 @@ SUPPORTED_GAMES = {
     "bomb": "数字炸弹",
     "truth": "真心话大冒险",
     "werewolf": "狼人杀",
+    "doudizhu": "斗地主",
 }
-GAME_MODULES = {"bomb": bomb, "truth": truth, "werewolf": werewolf}
+GAME_MODULES = {"bomb": bomb, "truth": truth, "werewolf": werewolf, "doudizhu": doudizhu}
 # 各玩法进入对局后的阶段名（用于判断是否“游戏进行中”）
 IN_GAME_PHASES = {"playing", "night", "day", "voting"}
 FINISHED_PHASE = "finished"
@@ -278,7 +279,7 @@ class RoomManager:
                 raise RoomError("ROOM_PLAYING", "房间正在游戏中，暂时无法加入")
             if room.phase == FINISHED_PHASE:
                 raise RoomError("ROOM_FINISHED", "本局已结束，请等待房主开始新一局")
-            capacity = WEREWOLF_MAX_ROOM_PLAYERS if room.game_type == "werewolf" else MAX_PLAYERS
+            capacity = WEREWOLF_MAX_ROOM_PLAYERS if room.game_type == "werewolf" else (3 if room.game_type == "doudizhu" else MAX_PLAYERS)
             if len(room.players) >= capacity:
                 raise RoomError("ROOM_FULL", "房间人数已满")
             if clean_nickname is None:
@@ -345,6 +346,11 @@ class RoomManager:
             # 房主离开即主持人更换：同步给玩法状态（狼人杀主持人操作权限）
             if room.game.get("hostId") == player.player_id:
                 room.game["hostId"] = new_host.player_id
+        if room.game_type == "doudizhu" and room.phase != "waiting":
+            room.phase = "waiting"
+            room.game = {}
+            for member in room.players:
+                member.ready = member.player_id == room.host_id
         if room.game_type == "werewolf" and room.phase in IN_GAME_PHASES and room.game:
             room.phase = werewolf.sync_roster(room.game, room.player_ids(), room.host_id)
         if (
@@ -417,6 +423,7 @@ class RoomManager:
                 config = {
                     "low": room.game.get("initialLow", bomb.DEFAULT_LOW),
                     "high": room.game.get("initialHigh", bomb.DEFAULT_HIGH),
+                    "truthDare": room.game.get("truthDare", False),
                 }
             room.game = module.start_game(room.player_ids(), room.host_id, config)
             if room.game_type == "werewolf":
@@ -442,6 +449,11 @@ class RoomManager:
                 room.game = {}
                 for member in room.players:
                     member.ready = member.player_id == room.host_id
+                room.updated_at = time.time()
+                await self._broadcast_state(room, websocket, seq)
+                return
+            if room.game_type == "bomb" and room.phase == "finished" and action == "challenge.choose":
+                bomb.choose_challenge(room.game, player.player_id, payload)
                 room.updated_at = time.time()
                 await self._broadcast_state(room, websocket, seq)
                 return

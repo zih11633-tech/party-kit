@@ -24,6 +24,7 @@
     </view>
   </view>
 
+  <view wx:if="{{gameType === 'doudizhu'}}" class="panel">三人好友房 · 人齐且准备后开始</view>
   <view class="panel setup-panel" wx:if="{{gameType === 'bomb' && isHost && !inGame}}">
     <view class="panel-title">猜数区间</view>
     <view class="mode-row">
@@ -42,6 +43,8 @@
       </view>
     </view>
     <view class="setup-tip">可输入 -9999 至 9999 的整数，最小值须小于最大值。</view>
+    <view class="bomb-link"><text>真心话大冒险联动</text><switch checked="{{bombTruthDare}}" bindchange="onBombTruthToggle" /></view>
+    <view class="hint">开启后，猜中者可选择真心话、大冒险或跳过。</view>
     <view wx:if="{{bombRangeError}}" class="setup-error">{{bombRangeError}}</view>
   </view>
 
@@ -104,7 +107,7 @@
   </view>
 
   <view class="hint" wx:if="{{isHost && !inGame && !canStart}}">
-    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : '至少 2 名玩家，且所有成员准备后才能开始'}}
+    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : (gameType === 'doudizhu' ? '需要正好三名玩家且全部准备' : '至少 2 名玩家，且所有成员准备后才能开始')}}
   </view>
   <view class="hint" wx:if="{{gameType === 'werewolf' && isHost && inGame}}">
     身份已分发，点击进入游戏查看

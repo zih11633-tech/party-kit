@@ -378,7 +378,7 @@ test('room 数字炸弹房主可自定义合法整数区间，错误区间禁止
   const original = ws.send;
   ws.send = (type, payload) => { sent.push({ type, payload }); return Promise.resolve(); };
   try { page.onStartTap(); } finally { ws.send = original; }
-  assert.deepEqual(sent, [{ type: 'game.start', payload: { low: -20, high: 1500 } }]);
+  assert.deepEqual(sent, [{ type: 'game.start', payload: { low: -20, high: 1500, truthDare: false } }]);
 });
 
 test('bomb 重开界面沿用原始区间，允许修改且广播不覆盖编辑', () => {
@@ -398,7 +398,7 @@ test('bomb 重开界面沿用原始区间，允许修改且广播不覆盖编辑
   const original = ws.send;
   ws.send = (type, payload) => { sent.push({ type, payload }); return Promise.resolve(); };
   try { page.onRestartTap(); } finally { ws.send = original; }
-  assert.deepEqual(sent, [{ type: 'game.start', payload: { low: -5, high: 1000 } }]);
+  assert.deepEqual(sent, [{ type: 'game.start', payload: { low: -5, high: 1000, truthDare: false } }]);
 });
 
 test('bomb 接受负整数猜测，不接受小数伪装、科学计数法或越界长数字', () => {
@@ -422,4 +422,72 @@ test('bomb 接受负整数猜测，不接受小数伪装、科学计数法或越
   } finally {
     ws.send = original;
   }
+});
+
+test('数字炸弹联动只有猜中者能选择，允许跳过，房主可开启下局联动', () => {
+  const page = instantiate(bombDef);
+  const state = makeState({ phase: 'finished', game: {
+    bomb: 42, loserId: 'p_guest', truthDare: true, challenge: { playerId: 'p_guest', status: 'pending' }
+  } });
+  const sent = [];
+  const original = ws.send;
+  ws.send = (type, payload) => { sent.push({type, payload}); return Promise.resolve(); };
+  try {
+    page.applyState(state);
+    assert.equal(page.data.canChooseChallenge, true);
+    page.onChallengeChoose({currentTarget: {dataset: {kind: 'skip'}}});
+    assert.deepEqual(sent, [{type: 'game.action', payload: {action: 'challenge.choose', kind: 'skip'}}]);
+    page.applyState({...state, you: {playerId: 'p_host', isHost: true}});
+    assert.equal(page.data.canChooseChallenge, false);
+    page.onChallengeChoose({currentTarget: {dataset: {kind: 'dare'}}});
+    assert.equal(sent.length, 1);
+    page.onRestartTruthToggle({detail: {value: false}});
+    page.onRestartTap();
+    assert.equal(sent[1].payload.truthDare, false);
+  } finally { ws.send = original; }
+});
+
+test('房主在数字炸弹房间选择开启联动', () => {
+  const page = instantiate(roomDef);
+  page.roomId = '123456';
+  const s = makeState({you:{playerId:'p_host',isHost:true}});
+  s.players[1].ready = true;
+  page.applyState(s);
+  page.onBombTruthToggle({detail:{value:true}});
+  const original = ws.send;
+  let sent;
+  ws.send = (type, payload) => { sent = payload; return Promise.resolve(); };
+  try { page.onStartTap(); assert.equal(sent.truthDare, true); }
+  finally { ws.send = original; }
+});
+
+test('斗地主只有三人准备才可开始，进入正确页面', () => {
+  const page = instantiate(roomDef);
+  page.roomId = '123456';
+  const s = makeState({gameType:'doudizhu', you:{playerId:'p_host',isHost:true}});
+  s.players[1].ready = true;
+  page.applyState(s);
+  assert.equal(page.data.canStart,false);
+  s.players.push({playerId:'p3',nickname:'第三人',ready:true,online:true});
+  page.applyState(s);
+  assert.equal(page.data.canStart,true);
+});
+
+require('../../miniprogram/pages/doudizhu/doudizhu.js');
+const cardsDef = capturedPage;
+test('斗地主页面选牌并发送手牌 ID，不允许非本回合操作', () => {
+  const page = instantiate(cardsDef);
+  const state = makeState({gameType:'doudizhu',phase:'playing',game:{stage:'cards',currentPlayerId:'p_guest',myHand:[0,53],handCounts:{p_host:17,p_guest:2},landlordId:'p_host'}});
+  page.applyState(state);
+  assert.equal(page.data.hand[1].label,'大王');
+  page.onCardTap({currentTarget:{dataset:{id:53}}});
+  const original = ws.send;
+  let sent;
+  ws.send = (type, payload) => { sent = payload; return Promise.resolve(); };
+  try {
+    page.onPlay();
+    assert.deepEqual(sent,{action:'play',cards:[53]});
+    page.applyState({...state, game:{...state.game,currentPlayerId:'p_host'}});
+    assert.deepEqual(page.data.selectedIds,[]);
+  } finally { ws.send = original; }
 });

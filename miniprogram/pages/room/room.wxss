@@ -129,3 +129,5 @@
 .bomb-bound { flex: 1; min-width: 0; }
 .bomb-bound .setup-tip { margin: 0 0 10rpx; }
 .bomb-range-sep { line-height: 88rpx; color: #68717d; }
+
+.bomb-link { display: flex; justify-content: space-between; align-items: center; margin-top: 20rpx; }

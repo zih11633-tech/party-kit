@@ -959,3 +959,70 @@ def test_truth_room_category_pack_and_switch(client) -> None:
         assert recv_error(guest)["code"] == "NOT_HOST"
         host.send_json({"type": "game.start", "seq": 9, "payload": {"category": "unknown"}})
         assert recv_error(host)["code"] == "INVALID_CATEGORY"
+
+
+def test_bomb_optional_challenge_ws(client, monkeypatch):
+    monkeypatch.setattr(bomb.random, "randint", lambda a,b: a)
+    with client.websocket_connect("/ws") as host, client.websocket_connect("/ws") as guest:
+        room_id, _, _ = start_two_player_game(host, guest)
+        def send(ws, msg, payload):
+            ws.send_json({"type":msg,"seq":11,"payload":payload})
+        send(host,"game.action",{"action":"guess","number":1})
+        assert recv_state(host)["game"]["challenge"] is None
+        recv_state(guest)
+        send(host,"game.start",{"low":1,"high":2,"truthDare":True})
+        recv_state(host); recv_state(guest)
+        send(host,"game.action",{"action":"guess","number":1})
+        assert recv_state(host)["game"]["challenge"]["status"]=="pending"
+        assert recv_state(guest)["game"]["challenge"]["status"]=="pending"
+        send(guest,"game.action",{"action":"challenge.choose","kind":"dare"})
+        assert recv_error(guest)["code"]=="NOT_LOSER"
+        send(host,"game.action",{"action":"challenge.choose","kind":"skip"})
+        assert recv_state(host)["game"]["challenge"]["status"]=="skipped"
+        assert recv_state(guest)["game"]["challenge"]["status"]=="skipped"
+        send(host,"game.start",{})
+        assert recv_state(host)["game"]["truthDare"] is True
+        recv_state(guest)
+
+
+def test_doudizhu_room_limit_private_deal_and_leave(client):
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        host, guest, third, extra = [stack.enter_context(client.websocket_connect("/ws")) for _ in range(4)]
+        def send(ws, msg, payload):
+            ws.send_json({"type":msg,"seq":22,"payload":payload})
+        send(host,"room.create",{"nickname":"房主","gameType":"doudizhu"})
+        state=recv_state(host)
+        room_id=state["roomId"]
+        send_join(guest, room_id,"二号")
+        recv_state(host); recv_state(guest)
+        send(guest,"player.ready",{"ready":True})
+        recv_state(host); recv_state(guest)
+        send(host,"game.start",{})
+        assert recv_error(host)["code"]=="NEED_THREE_PLAYERS"
+        send_join(third, room_id,"三号")
+        for ws in (host,guest,third): recv_state(ws)
+        send_join(extra, room_id,"四号")
+        assert recv_error(extra)["code"]=="ROOM_FULL"
+        send(third,"player.ready",{"ready":True})
+        for ws in (host,guest,third): recv_state(ws)
+        send(host,"game.start",{})
+        states=[recv_state(ws) for ws in (host,guest,third)]
+        assert len(set(sum([s["game"]["myHand"] for s in states],[])))==51
+        assert all("hands" not in s["game"] and not s["game"]["bottom"] for s in states)
+        actor=states[0]["game"]["currentPlayerId"]
+        actor_ws=next(ws for ws,s in zip((host,guest,third),states) if s["you"]["playerId"]==actor)
+        send(actor_ws,"game.action",{"action":"bid","bid":3})
+        states=[recv_state(ws) for ws in (host,guest,third)]
+        assert all(s["game"]["landlordId"]==actor for s in states)
+        assert sorted(len(s["game"]["myHand"]) for s in states)==[17,17,20]
+        # 同连接重复 token 恢复，保留原手牌。
+        send_join(guest,room_id,"",states[1]["you"]["token"])
+        new_states=[recv_state(ws) for ws in (host,guest,third)]
+        assert new_states[1]["game"]["myHand"]==states[1]["game"]["myHand"]
+        send(third,"room.leave",{})
+        assert recv_state(host)["phase"]=="waiting"
+        assert recv_state(guest)["game"] is None
+        send_join(extra, room_id,"四号")
+        assert len(recv_state(host)["players"])==3
+        recv_state(guest); recv_state(extra)

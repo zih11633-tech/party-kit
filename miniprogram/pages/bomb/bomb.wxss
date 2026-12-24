@@ -119,3 +119,6 @@
 .restart-input { flex: 1; min-width: 0; text-align: center; }
 .restart-sep { color: #68717d; }
 .restart-error { color: #b94b3d; margin-top: 12rpx; font-size: 24rpx; }
+
+.challenge-panel { padding: 24rpx 0; border-bottom: 1px solid #eee; }
+.challenge-toggle { display:flex; align-items:center; justify-content:space-between; margin-top:16rpx; }

@@ -31,6 +31,9 @@ Page({
     sending: false,
     initialLow: 1,
     initialHigh: 100,
+    challenge: null,
+    canChooseChallenge: false,
+    restartTruthDare: false,
     restartLow: '1',
     restartHigh: '100',
     restartRangeError: '',
@@ -138,10 +141,13 @@ Page({
     const resetDraft = state.phase === 'playing' || this.data.phase !== 'finished';
     const restartPatch = resetDraft ? {
       restartLow: String(initialLow), restartHigh: String(initialHigh), restartRangeError: '',
+      restartTruthDare: !!game.truthDare,
     } : {};
     this.setData({
       initialLow,
       initialHigh,
+      challenge: game.challenge || null,
+      canChooseChallenge: !!(game.challenge && game.challenge.status === "pending" && game.challenge.playerId === myPlayerId),
       ...restartPatch,
       guessInput: state.phase === 'playing' && this.data.phase === 'finished' ? '' : this.data.guessInput,
       low: game.low != null ? game.low : 1,
@@ -191,6 +197,21 @@ Page({
     });
   },
 
+  onChallengeChoose(e) {
+    if (!this.data.canChooseChallenge || this.data.sending) return;
+    const kind = e.currentTarget.dataset.kind;
+    if (!['truth', 'dare', 'skip'].includes(kind)) return;
+    this.setData({ sending: true });
+    ws.send('game.action', { action: 'challenge.choose', kind }).catch(error => {
+      this.setData({ sending: false });
+      showLocalError(error, '选择失败');
+    });
+  },
+
+  onRestartTruthToggle(e) {
+    if (this.data.isHost && this.data.phase === 'finished') this.setData({ restartTruthDare: !!e.detail.value });
+  },
+
   onRestartRangeInput(e) {
     if (!this.data.isHost || this.data.phase !== 'finished') return;
     const field = e.currentTarget.dataset.field;
@@ -210,7 +231,7 @@ Page({
       return;
     }
     this.setData({ sending: true });
-    ws.send('game.start', { low: range.low, high: range.high }).catch((error) => {
+    ws.send('game.start', { low: range.low, high: range.high, truthDare: !!this.data.restartTruthDare }).catch((error) => {
       this.setData({ sending: false });
       showLocalError(error, '操作失败');
     });

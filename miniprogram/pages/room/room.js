@@ -2,6 +2,7 @@ const ws = require('../../utils/ws');
 const { validateRange } = require('../../utils/bomb-range');
 
 const GAME_NAMES = {
+  doudizhu: '斗地主',
   bomb: '数字炸弹',
   truth: '真心话大冒险',
   werewolf: '狼人杀助手',
@@ -18,6 +19,7 @@ const TRUTH_PACK_NAMES = {
 
 // 各玩法对应的对局页面
 const GAME_PAGES = {
+  doudizhu: '/pages/doudizhu/doudizhu',
   bomb: '/pages/bomb/bomb',
   truth: '/pages/truth/truth',
   werewolf: '/pages/werewolf/werewolf',
@@ -87,6 +89,7 @@ Page({
     myReady: false,
     canStart: false,
     baseCanStart: false,
+    bombTruthDare: false,
     bombLow: '1',
     bombHigh: '100',
     bombRangeError: '',
@@ -192,7 +195,7 @@ Page({
     const inGame = isInGame(state.phase);
     const baseCanStart =
       state.you.isHost &&
-      state.players.length >= 2 &&
+      (state.gameType === "doudizhu" ? state.players.length === 3 : state.players.length >= 2) &&
       othersReady &&
       !inGame;
 
@@ -211,6 +214,7 @@ Page({
     }
     if (state.gameType === 'bomb' && state.you.isHost && state.game &&
       (!this.bombSetupLoaded || inGame || (state.phase === 'finished' && previous !== 'finished'))) {
+      configPatch.bombTruthDare = !!state.game.truthDare;
       configPatch.bombLow = String(state.game.initialLow != null ? state.game.initialLow : 1);
       configPatch.bombHigh = String(state.game.initialHigh != null ? state.game.initialHigh : 100);
       this.bombSetupLoaded = true;
@@ -319,6 +323,10 @@ Page({
     }));
   },
 
+  onBombTruthToggle(e) {
+    if (this.data.isHost && !this.data.inGame) this.setData({ bombTruthDare: !!e.detail.value });
+  },
+
   onBombRangeInput(e) {
     if (!this.data.isHost || this.data.inGame) return;
     const field = e.currentTarget.dataset.field;
@@ -340,7 +348,11 @@ Page({
         wx.showToast({ title: range.error || '请等待所有成员准备', icon: 'none' });
         return;
       }
-      payload = { low: range.low, high: range.high };
+      payload = { low: range.low, high: range.high, truthDare: !!this.data.bombTruthDare };
+    }
+    if (this.data.gameType === 'doudizhu' && !this.data.baseCanStart) {
+      wx.showToast({ title: '需要三名玩家且全部准备', icon: 'none' });
+      return;
     }
     if (this.data.gameType === 'werewolf') {
       const validated = validateRoles(this.data);

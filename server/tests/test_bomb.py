@@ -96,3 +96,34 @@ def test_bomb_original_bounds_are_not_changed_by_guesses(monkeypatch):
     bomb.apply_action(game, ["p1", "p2"], "p1", "guess", {"number": -10})
     assert game["low"] == -9
     assert game["initialLow"] == -30 and game["initialHigh"] == 50
+
+
+def test_optional_challenge_and_permissions(monkeypatch):
+    players = ["a", "b"]
+    monkeypatch.setattr(bomb.random, "randint", lambda a,b: a)
+    game = bomb.start_game(players, "a")
+    bomb.apply_action(game, players, "a", "guess", {"number":1})
+    assert game["challenge"] is None
+    game = bomb.start_game(players, "a", {"truthDare":True})
+    bomb.apply_action(game, players, "a", "guess", {"number":1})
+    assert game["challenge"]["status"] == "pending"
+    with pytest.raises(bomb.GameError):
+        bomb.choose_challenge(game,"b",{"kind":"truth"})
+    # 联动沿用扩容后的混合题库，不修改独立分类牌堆。
+    def choose_from_expanded_bank(questions):
+        assert len(questions) == 100
+        assert {q["category"] for q in questions} == set(bomb.truth.CATEGORIES)
+        assert all(q["kind"] == "truth" for q in questions)
+        return questions[0]
+
+    monkeypatch.setattr(bomb.random, "choice", choose_from_expanded_bank)
+    bomb.choose_challenge(game,"a",{"kind":"truth"})
+    assert game["challenge"]["status"]=="drawn" and game["challenge"]["text"]
+    with pytest.raises(bomb.GameError):
+        bomb.choose_challenge(game,"a",{"kind":"dare"})
+    game = bomb.start_game(players,"a",{"truthDare":True})
+    bomb.apply_action(game,players,"a","guess",{"number":1})
+    bomb.choose_challenge(game,"a",{"kind":"skip"})
+    assert game["challenge"]["status"]=="skipped"
+    with pytest.raises(bomb.GameError):
+        bomb.start_game(players,"a",{"truthDare":"true"})

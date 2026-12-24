@@ -26,7 +26,7 @@
 
 | type | payload | 说明 |
 |---|---|---|
-| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }`；真心话可带 `"category": "family"` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf`；真心话 `category` 取 `mixed`（缺省）/ `family` / `classmate` / `friends` / `crush`；房主自动准备 |
+| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }`；真心话可带 `"category": "family"` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu`；真心话 `category` 取 `mixed`（缺省）/ `family` / `classmate` / `friends` / `crush`；房主自动准备 |
 | `room.join` | `{ "roomId": "482913", "nickname": "小红" }` | 加入房间（仅 `waiting` 阶段可加入） |
 | `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位；`nickname` 可省略或传空串（保留原昵称），传非空则更新昵称 |
 | `room.leave` | `{}` | 主动离开房间；房主离开时自动转移房主，房间无人则关闭 |
@@ -38,7 +38,7 @@
 ### 房间号与人数
 
 - 房间号为 6 位数字，由服务端生成。
-- 数字炸弹、真心话大冒险单房间最多 9 名成员；狼人杀身份分发房间最多 24 名成员（含房主）。
+- 数字炸弹、真心话大冒险单房间最多 9 名成员；狼人杀身份分发房间最多 24 名成员（含房主）；斗地主房间正好 3 人才能开始，最多 3 人。
 - 至少 2 名玩家、且所有非房主玩家都已准备，房主才能开始游戏。狼人杀自由发牌要求身份牌总数等于参与人数；仅选择经典规则时限制 6~8 名参与者。
 
 ## 服务端 → 客户端
@@ -108,6 +108,22 @@
   - 猜中炸弹：`phase` 变为 `finished`，该玩家为 `loserId`，其余玩家进入 `winnerIds`。
   - 猜数小于炸弹：`low = number + 1`；大于炸弹：`high = number - 1`；然后轮到下一位玩家。
 - `finished` 阶段房主再次发送 `game.start` 即可开始新一局（区间重置、炸弹重新随机）。不传区间参数时，复用上一局的初始区间；显式传入 `low` / `high` 时使用新配置。
+
+### 可选真心话大冒险联动
+
+- `game.start` 可传布尔值 `truthDare`；默认 false，空配置重开继承上局。开启时猜中者结算产生 `challenge: {status: "pending", playerId}`。
+- 仅猜中者可在 finished 阶段调用 `game.action {action: "challenge.choose", kind: "truth" | "dare" | "skip"}`。题目由内置题库随机抽取并广播；status 为 drawn 或 skipped，不可重复选择。参与自愿，可跳过，不验证是否实际完成。房主可重开。
+- 联动使用扩容后的 200 道内置题目（混合类，按所选真心话或大冒险类型抽取），不更改独立真心话大冒险房间的题库分类或抽卡记录。
+
+## 斗地主（`gameType: "doudizhu"`）
+
+房间阶段 playing，玩法快照 stage 为 bidding / cards / finished；叫分期间每人 17 张，三张底牌隐藏。每位客户端仅收到 myHand、handCounts、currentPlayerId、landlordId、bids、lastPlay、bottom（地主确定后公开）和结算字段，不含其他人的手牌。
+
+- `game.action {action: "bid", bid: 0|1|2|3}`：轮流叫分，0 不叫；3 分直接定地主，或三人叫完取最高，全不叫重发。
+- `game.action {action: "play", cards: [0,1,...]}`：唯一牌 ID（0~51 为 3 到 2、每点四花色；52/53 为小王/大王），服务端验证回合、所有权、牌型与大小。
+- `game.action {action: "pass"}`：非首出可选择不出，两人连续不出，上一位出牌者重新首出。
+- 任一玩家出完，地主或农民阵营获胜；房主 game.start 重开。主动离开取消本局，回到 waiting，其余成员需重新准备。断线不移除座位。
+- 叫分仅用于确定地主，无资金或积分结算。
 
 ## 真心话大冒险（`gameType: "truth"`）
 

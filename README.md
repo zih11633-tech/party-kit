@@ -29,11 +29,13 @@
 - [x] M2 狼人杀自由发牌：身份名称与数量自定义，房主可参与，最多 24 名房间成员，保留经典模式与辅助计时。
 - [x] 数字炸弹：房主自定义整数区间，结算后可沿用原区间或调整再玩。
 - [x] 单人工具：幸运轮盘，自定义等概率选项，独立于房间和服务端，选项保存在本机。
-- [x] 自动化测试 134 项通过：后端 pytest 92 项 + 小程序端 Node 测试 42 项
+- [x] 斗地主：三人好友房、随机发牌、叫地主、牌型校验、结算与重开。
+- [x] 数字炸弹联动：房主可选开启，猜中者自愿选真心话、大冒险或跳过。
+- [x] 自动化测试 165 项通过：后端 pytest 119 项 + 小程序端 Node 测试 46 项
 - [ ] **待人工确认**：微信开发者工具 / 真机联调（M1 见 `docs/M1_ACCEPTANCE.md`，M2 见 `docs/M2_ACCEPTANCE.md`）
 - [ ] **待用户操作**：注册个人主体小程序并将真实 AppID 写入 `miniprogram/project.config.json`
 
-> 当前状态：M2 玩法及数字炸弹区间、幸运轮盘代码完成、自动化测试全部通过；新增功能待真机/多设备联调验收，之后进入 M3（更多玩法与部署上线）。
+> 当前状态：M2 玩法及数字炸弹区间、幸运轮盘、斗地主与炸弹联动代码完成、自动化测试全部通过；新增功能待真机/多设备联调验收，之后进入 M3（更多玩法与部署上线）。
 
 ## 技术栈
 
@@ -69,7 +71,7 @@ WebSocket 地址：`ws://127.0.0.1:8000/ws`。发送以下 JSON 可验证心跳�
 
 ## 运行测试
 
-后端（Python，92 项）：
+后端（Python，119 项）：
 
 ```powershell
 conda activate zyj_DL_gpu
@@ -77,7 +79,7 @@ pip install -r server/requirements-dev.txt
 python -m pytest server/tests -q
 ```
 
-小程序端逻辑（Node.js 18+，42 项，使用模拟的微信环境）：
+小程序端逻辑（Node.js 18+，46 项，使用模拟的微信环境）：
 
 ```powershell
 node --test tests/miniprogram/*.test.js
@@ -88,6 +90,7 @@ node --test tests/miniprogram/*.test.js
 ```powershell
 python scripts/smoke_m1.py ws://127.0.0.1:8000/ws   # 房间/数字炸弹/重连
 python scripts/smoke_m2.py ws://127.0.0.1:8000/ws   # 真心话大冒险/狼人杀
+python scripts/smoke_doudizhu.py ws://127.0.0.1:8000/ws # 三人斗地主
 ```
 
 > Node 测试只验证 `utils/ws.js` 与页面逻辑（消息匹配、重连载荷、输入校验、状态计算），不能代替微信开发者工具与真机验证。
@@ -101,11 +104,11 @@ party-kit/
 │   ├── main.py           # FastAPI 入口、REST 与 WebSocket 路由
 │   ├── ws_manager.py     # WebSocket 连接管理
 │   ├── room_manager.py   # 房间/成员/重连/广播与玩法分发
-│   ├── games/            # 可插拔玩法：bomb.py / truth.py / werewolf.py
+│   ├── games/            # 可插拔玩法：bomb.py / truth.py / werewolf.py / doudizhu.py
 │   ├── data/             # 题库数据（questions.json）
 │   ├── tests/            # 后端测试
 │   └── requirements*.txt
-├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹、真心话大冒险、狼人杀助手、幸运轮盘）
+├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹、真心话大冒险、狼人杀助手、幸运轮盘、斗地主）
 ├── scripts/               # 真实进程冒烟脚本
 ├── tests/miniprogram/     # 小程序端 Node 测试（模拟 wx 环境）
 ├── README.md
@@ -120,6 +123,7 @@ party-kit/
 4. 成员点「准备」后，房主点「开始游戏」，自动进入对应对局页：
    - 数字炸弹：房主在房间设置区间（默认 1～100，支持 -9999～9999 内的整数），轮流猜数，猜中炸弹者输；结算后可修改或沿用原区间；
    - 真心话大冒险：大厅可选 5 类题库（混合/家庭/同学聚会/好友爽玩/暧昧），任意玩家抽真心话/大冒险/随机，房主可随时切换题库，可加房间内自定义题；
+   - 斗地主：三名玩家准备后随机发牌，叫地主、轮流出牌、结算后房主可重开；
    - 狼人杀助手：房主配置任意身份及数量（房间最多 24 人），可选择自己也参与发牌，随机私密发放；自由模式不限制阵营/胜负，经典规则和辅助计时可选。
 5. 真机调试时把 `miniprogram/utils/config.js` 的 `WS_URL` 改成电脑局域网 IP（`ws://192.168.x.x:8000/ws`），手机与电脑连同一 WiFi。
 6. 逐项验收清单见 [`docs/M1_ACCEPTANCE.md`](docs/M1_ACCEPTANCE.md) 与 [`docs/M2_ACCEPTANCE.md`](docs/M2_ACCEPTANCE.md)。
@@ -132,3 +136,5 @@ party-kit/
 ## 安全提醒
 
 不要提交 AppSecret、服务器密码、`.env` 或真实用户数据。第一版不开放公共题目投稿；题库上线前需逐条人工审核。
+
+新增玩法验收见 [`docs/DOUDIZHU_ACCEPTANCE.md`](docs/DOUDIZHU_ACCEPTANCE.md)；斗地主仅好友间休闲游玩，不提供金币、真钱、投注、排行等功能。

@@ -1,0 +1,40 @@
+<view class="page">
+  <view class="panel">
+    <view wx:for="{{players}}" wx:key="playerId" class="player-row {{item.current ? 'current' : ''}}">
+      <text>{{item.nickname}} {{item.role}}</text><text>{{item.online ? '' : '离线 · '}}{{item.count}} 张</text>
+    </view>
+    <view class="field-label" wx:if="{{bottom.length}}">地主底牌</view>
+    <view class="cards"><view wx:for="{{bottom}}" wx:key="id" class="card {{item.red ? 'red' : ''}}">{{item.label}}{{item.suit}}</view></view>
+  </view>
+  <view class="panel" wx:if="{{phase === 'playing'}}">
+    <view class="field-label">{{isMyTurn ? '轮到你' : '等待 ' + turnName}} · {{stage === 'bidding' ? '叫地主' : '出牌'}}</view>
+    <view wx:if="{{stage === 'bidding'}}">
+      <view>当前最高叫分：{{highBid}}</view>
+      <view class="buttons">
+        <button size="mini" data-bid="0" disabled="{{!isMyTurn || sending}}" bindtap="onBid">不叫</button>
+        <button size="mini" data-bid="1" disabled="{{!isMyTurn || sending || highBid >= 1}}" bindtap="onBid">1 分</button>
+        <button size="mini" data-bid="2" disabled="{{!isMyTurn || sending || highBid >= 2}}" bindtap="onBid">2 分</button>
+        <button size="mini" data-bid="3" disabled="{{!isMyTurn || sending || highBid >= 3}}" bindtap="onBid">3 分</button>
+      </view>
+    </view>
+    <view wx:else>
+      <view>{{lastCards.length ? lastName + ' 出牌' : '新一轮，首出任选合法牌型'}}</view>
+      <view class="cards"><view wx:for="{{lastCards}}" wx:key="id" class="card {{item.red ? 'red' : ''}}">{{item.label}}{{item.suit}}</view></view>
+    </view>
+  </view>
+  <view class="panel">
+    <view class="field-label">我的手牌（{{hand.length}} 张）</view>
+    <view class="cards">
+      <view wx:for="{{hand}}" wx:key="id" data-id="{{item.id}}" bindtap="onCardTap" class="card {{item.red ? 'red' : ''}} {{item.selected ? 'selected' : ''}}">{{item.label}}{{item.suit}}</view>
+    </view>
+    <view wx:if="{{phase === 'playing' && stage === 'cards'}}" class="buttons">
+      <button class="btn btn-primary" bindtap="onPlay" disabled="{{!isMyTurn || sending || !selectedIds.length}}">出牌（{{selectedIds.length}}）</button>
+      <button class="btn btn-secondary" bindtap="onPass" disabled="{{!isMyTurn || sending || !canPass}}">不出</button>
+    </view>
+  </view>
+  <view class="panel" wx:if="{{phase === 'finished'}}">
+    <view class="field-label">{{winnerText}}</view>
+    <button wx:if="{{isHost}}" class="btn btn-primary" disabled="{{sending}}" bindtap="onRestart">再来一局</button>
+  </view>
+  <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
+</view>

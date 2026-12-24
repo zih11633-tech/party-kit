@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import random
+
+from . import truth
 from typing import Any
 
 DEFAULT_LOW = 1
@@ -54,11 +56,16 @@ def start_game(
     low = config.get("low", DEFAULT_LOW)
     high = config.get("high", DEFAULT_HIGH)
     low, high = validate_range(low, high)
+    linked = config.get("truthDare", False)
+    if type(linked) is not bool:
+        raise GameError("INVALID_CONFIG", "联动开关必须为布尔值")
     bomb = random.randint(low, high)
     current = host_id if host_id in player_ids else player_ids[0]
     return {
         "low": low,
         "high": high,
+        "truthDare": linked,
+        "challenge": None,
         "initialLow": low,
         "initialHigh": high,
         "bomb": bomb,
@@ -101,6 +108,8 @@ def apply_action(
     if number == game["bomb"]:
         game["lastGuess"] = {"playerId": player_id, "number": number, "result": "boom"}
         game["loserId"] = player_id
+        if game["truthDare"]:
+            game["challenge"] = {"status": "pending", "playerId": player_id}
         game["winnerIds"] = [pid for pid in player_ids if pid != player_id]
         return "finished"
 
@@ -129,3 +138,21 @@ def public_snapshot(
     snapshot["bomb"] = game.get("bomb") if phase == "finished" else None
     snapshot["history"] = list(game.get("history", []))
     return snapshot
+
+
+def choose_challenge(game, player_id, payload):
+    challenge = game.get("challenge")
+    if not challenge or challenge["status"] != "pending":
+        raise GameError("CHALLENGE_UNAVAILABLE", "本局没有待选挑战")
+    if challenge["playerId"] != player_id:
+        raise GameError("NOT_LOSER", "只有猜中炸弹的人可以选择")
+    kind = payload.get("kind")
+    if kind == "skip":
+        challenge["status"] = "skipped"
+        return
+    if kind not in ("truth", "dare"):
+        raise GameError("INVALID_KIND", "请选择真心话、大冒险或跳过")
+    questions = [q for q in truth.load_questions() if q["kind"] == kind]
+    if not questions:
+        raise GameError("NO_QUESTIONS", "该类型暂无题目，可以跳过")
+    challenge.update(status="drawn", kind=kind, text=random.choice(questions)["text"])

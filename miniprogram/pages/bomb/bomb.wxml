@@ -39,6 +39,22 @@
     <view class="result-bomb">炸弹数字：{{bombNumber}}</view>
     <view class="result-line">猜中者：{{loserName}}</view>
     <view class="result-line">获胜者：{{winnerNames}}</view>
+    <view class="challenge-panel" wx:if="{{challenge}}">
+      <view class="field-label">真心话大冒险</view>
+      <view wx:if="{{challenge.status === 'pending'}}">
+        <view wx:if="{{canChooseChallenge}}">
+          <button class="btn btn-secondary" data-kind="truth" bindtap="onChallengeChoose" disabled="{{sending}}">真心话</button>
+          <button class="btn btn-secondary" data-kind="dare" bindtap="onChallengeChoose" disabled="{{sending}}">大冒险</button>
+          <button class="btn btn-secondary" data-kind="skip" bindtap="onChallengeChoose" disabled="{{sending}}">跳过（自愿参与）</button>
+        </view>
+        <view wx:else>等待 {{loserName}} 自愿选择或跳过</view>
+      </view>
+      <view wx:elif="{{challenge.status === 'drawn'}}">
+        <view>{{challenge.kind === 'truth' ? '真心话' : '大冒险'}}：{{challenge.text}}</view>
+        <view class="result-wait">可以拒绝完成任何不愿意的挑战。</view>
+      </view>
+      <view wx:else>本局已跳过挑战</view>
+    </view>
     <view class="restart-range" wx:if="{{isHost}}">
       <view class="field-label">新一局区间（默认沿用上局）</view>
       <view class="restart-fields">
@@ -46,6 +62,7 @@
         <text class="restart-sep">～</text>
         <input class="input restart-input" type="text" value="{{restartHigh}}" data-field="high" bindinput="onRestartRangeInput" placeholder="最大值" />
       </view>
+      <view class="challenge-toggle"><text>下局联动</text><switch checked="{{restartTruthDare}}" bindchange="onRestartTruthToggle" /></view>
       <view wx:if="{{restartRangeError}}" class="restart-error">{{restartRangeError}}</view>
     </view>
     <button
