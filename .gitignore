@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+
+# 数据库与本地数据
+*.db
+*.sqlite
+*.sqlite3
+
+# 小程序本地配置
+project.private.config.json
+miniprogram_npm/
+node_modules/
+
+# IDE / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 日志
+*.log
