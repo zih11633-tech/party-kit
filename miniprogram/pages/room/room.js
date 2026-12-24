@@ -142,6 +142,7 @@ Page({
       !inGame;
 
     this.setData({
+      roomId: state.roomId,
       gameType: state.gameType,
       gameName: GAME_NAMES[state.gameType] || '聚会玩法',
       phase: state.phase,

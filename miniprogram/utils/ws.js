@@ -113,6 +113,7 @@ function connect(url) {
       connected = false;
       connecting = false;
       socketTask = null;
+      latestState = null;
       stopHeartbeat();
       if (!settled) {
         settled = true;
@@ -150,7 +151,7 @@ function send(type, payload) {
   });
 }
 
-// 发送一条消息并等待下一条 state（或对应 seq 的 error）。
+// 发送一条消息并等待对应 seq 的 state 或 error。
 // options: 数字（超时毫秒，兼容旧调用）或 { timeout, expectRoomId }
 //   expectRoomId：只接受该房间的 state，避免把别处广播误认成本次请求结果（建房无需传）
 function request(type, payload, options) {
@@ -167,12 +168,16 @@ function request(type, payload, options) {
     };
     const onMessage = (message) => {
       if (done) return;
-      if (message.type === 'state') {
+      if (message.type === 'state' && message.seq === mySeq) {
         const state = message.payload;
         if (expectRoomId && (!state || state.roomId !== expectRoomId)) return;
         done = true;
         cleanup();
         resolve(state);
+      } else if (message.type === 'ws.close') {
+        done = true;
+        cleanup();
+        reject(new Error('连接已断开，请重试'));
       } else if (message.type === 'error' && message.seq === mySeq) {
         done = true;
         cleanup();
@@ -240,6 +245,8 @@ function close() {
   connecting = false;
   hasConnectedBefore = false;
   openPromise = null;
+  latestState = null;
+  notify({ type: 'ws.close', seq: null, payload: {}, ts: Date.now() });
 }
 
 module.exports = {

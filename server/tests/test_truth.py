@@ -132,3 +132,12 @@ def test_builtin_questions_file_is_healthy() -> None:
     kinds = {q["kind"] for q in questions}
     assert kinds == {"truth", "dare"}
     assert all(2 <= len(q["text"]) <= 60 for q in questions)
+
+
+def test_duplicate_question_cannot_enter_deck():
+    game = make_game(make_questions() + [{"kind": "truth", "text": " 真心话一 "}])
+    assert len(game["deck"]) == 3
+    with pytest.raises(truth.GameError) as error:
+        truth.apply_action(game, ["p1", "p2"], "p2", "add", {"kind": "truth", "text": "真心话一"})
+    assert error.value.code == "DUPLICATE_QUESTION"
+    assert len(game["deck"]) == 3

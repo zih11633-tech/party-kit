@@ -155,7 +155,7 @@ waiting → playing → finished
 
 - 题库：**网上收集 + AI 生成初稿 → 人工逐条审核**后固化进 `server/data/questions.json`。
 - 抽卡：随机抽取、房间内不重复；分「真心话」「大冒险」两类，可按人数 / 场景筛选。
-- **用户自定义题目**：房主可在房间内临时添加，仅本房间生效或存本地；**第一版不做公共投稿广场**。
+- **用户自定义题目**：房间内玩家可临时添加，仅本房间生效或存本地；**第一版不做公共投稿广场**。
 
 ### 7.3 狼人杀（线下主持人助手）
 
@@ -333,3 +333,5 @@ waiting → playing → finished
   - 后端：新增 `server/games/truth.py`（抽题不重复、抽完自动重置、房间内自定义题、`counts/current/history` 快照）、`server/games/werewolf.py`（主持人=房主不参与身份分配，6/7/8 人板子，阶段 night→day→voting→finished，倒计时 start/pause/resume/clear 由服务端记录 `endsAt`，按视角快照：玩家只看自己身份、主持人看全场）、`server/data/questions.json` 填充 40 道健康题目（20 真心话 + 20 大冒险）；`room_manager.py` 改为 `GAME_MODULES` 泛化分发、`IN_GAME_PHASES` 判断对局中、按视角调用 `public_snapshot(..., viewer_id, is_host)`、房主离开同步 `game.hostId`、`MAX_PLAYERS` 提到 9；`bomb.start_game` 统一为 `(player_ids, host_id, config)`；`main.py` 统一捕获各玩法 `GameError`。
   - 小程序：新增 `pages/truth`（抽卡/随机/自定义题/重新洗牌）、`pages/werewolf`（身份牌、倒计时按 `endsAt` 本地刷新、主持人流程控制/放逐/身份总览）、大厅开放两个玩法、房间页按 `gameType` 动态进入对局页并适配 `night/day/voting` 阶段显示、`app.json` 注册页面。
   - 测试：后端新增 `test_truth.py`、`test_werewolf.py` 与房间集成测试，共 53 项通过；小程序端新增 `tests/miniprogram/m2pages.test.js`，共 23 项通过；合计 76 项。新增 `docs/M2_ACCEPTANCE.md` 联调清单。
+
+- 2026-12-24：M2 稳定性复核：真心话支持房主重新洗牌、服务端拒绝重复题并保护内置牌堆；狼人杀主动退出或接任主持人不再参与存活/胜负计算；加入失败保留旧座位、同连接无 token 重复加入幂等、状态响应按 seq 匹配、断线清理缓存与发送锁、修复房间号显示/分享。后端 WebSocket 测试共享单一事件循环避免跨线程死锁。后端 59 项、小程序 25 项自动化测试，待微信开发者工具和真机验收。

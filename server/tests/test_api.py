@@ -1,18 +1,15 @@
-from fastapi.testclient import TestClient
-
-from server.main import app
 
 
-client = TestClient(app)
 
 
-def test_health_endpoint_returns_ok() -> None:
+
+def test_health_endpoint_returns_ok(client) -> None:
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
-def test_root_endpoint_exposes_service_metadata() -> None:
+def test_root_endpoint_exposes_service_metadata(client) -> None:
     response = client.get("/")
     assert response.status_code == 200
     body = response.json()
@@ -20,7 +17,7 @@ def test_root_endpoint_exposes_service_metadata() -> None:
     assert body["health"] == "/health"
 
 
-def test_websocket_heartbeat_acknowledges_sequence() -> None:
+def test_websocket_heartbeat_acknowledges_sequence(client) -> None:
     with client.websocket_connect("/ws") as websocket:
         websocket.send_json(
             {
@@ -38,7 +35,7 @@ def test_websocket_heartbeat_acknowledges_sequence() -> None:
     assert isinstance(response["ts"], int)
 
 
-def test_websocket_rejects_unknown_message_type() -> None:
+def test_websocket_rejects_unknown_message_type(client) -> None:
     with client.websocket_connect("/ws") as websocket:
         websocket.send_json({"type": "unknown.type", "seq": 8, "payload": {}})
         response = websocket.receive_json()

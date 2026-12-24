@@ -137,6 +137,20 @@ def _check_winner(game: dict[str, Any]) -> str | None:
     return None
 
 
+def sync_roster(game: dict[str, Any], player_ids: list[str], host_id: str) -> str:
+    """主动退出/接任主持人的身份保留在记录中，但不再参与胜负或投票。"""
+    game["hostId"] = host_id
+    present = set(player_ids)
+    for pid in game["rolePlayers"]:
+        if (pid not in present or pid == host_id) and pid not in game["eliminated"]:
+            game["eliminated"].append(pid)
+    winner = _check_winner(game)
+    if winner:
+        game["winner"] = winner
+        _set_phase(game, "finished")
+    return game["phase"]
+
+
 def _require_host(game: dict[str, Any], player_id: str) -> None:
     if player_id != game["hostId"]:
         raise GameError("NOT_HOST", "只有主持人（房主）可以操作狼人杀流程")
@@ -261,7 +275,7 @@ def public_snapshot(
     """按视角生成快照：玩家只看到自己的身份，主持人看到全场身份。"""
     roles: dict[str, str] = game.get("roles", {})
     alive = _alive_ids(game)
-    role = roles.get(viewer_id) if viewer_id else None
+    role = roles.get(viewer_id) if viewer_id and not is_host else None
     snapshot: dict[str, Any] = {
         "boardSize": game["boardSize"],
         "phase": game["phase"],

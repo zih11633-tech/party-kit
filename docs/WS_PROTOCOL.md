@@ -18,7 +18,7 @@
 字段约定：
 
 - `type`：消息类型，必填字符串。
-- `seq`：客户端消息序号，选填整数；服务端响应错误时原样带回。
+- `seq`：客户端消息序号，选填整数；服务端向本次请求发起者返回的 state/error/heartbeat.ack 原样带回；其他玩家收到的广播 state 的 seq 为 null。
 - `payload`：业务数据对象，选填；缺省按空对象处理。
 - `ts`：客户端发送时间，毫秒时间戳。服务端暂不校验该字段。
 
@@ -45,7 +45,7 @@
 
 ### `state`：全量房间状态快照
 
-每次房间或游戏状态变更后，服务端向房间内所有在线玩家广播 `state`。每名玩家收到的 `players`、`game` 相同，`you` 为本人视角（含本人 `token`，不会发给其他人）。
+每次房间或游戏状态变更后，服务端向房间内所有在线玩家广播 `state`。每名玩家的 `players` 相同；`game` 按玩法和身份生成视角快照，`you` 为本人视角（含本人 `token`，不会发给其他人）。
 
 ```json
 {
@@ -108,9 +108,9 @@
 
 ## 真心话大冒险（`gameType: "truth"`）
 
-- 房主 `game.start {}` 开始：服务端洗牌题库并清空使用记录；`phase` 始终为 `playing`。房主可再次 `game.start` 重新洗牌（“重新洗牌”）。
+- 房主 `game.start {}` 开始：服务端洗牌题库并清空使用记录；`phase` 始终为 `playing`。房主可再次 `game.start` 重新洗牌（“重新洗牌”），清除抽卡历史和本局自定义题；客户端不能覆盖内置题库。
 - 任意玩家都可以抽卡；抽过的题不会重复，某类题抽完后自动重置该类的使用记录再抽。
-- 自定义题目只加入**当前房间**的牌堆，不写回题库文件。
+- 任意玩家可添加自定义题目，只加入**当前房间**的牌堆，不写回题库文件；同类型同文本的题目（去除首尾空格后）不可重复添加。
 
 | `game.action` 的 `action` | payload | 说明 |
 |---|---|---|
@@ -177,7 +177,7 @@
 - `roles` / `roleCounts`：**只发给主持人**，玩家视角不会出现这两个字段。
 - `timer`：`remainingMs` 为服务端计算的剩余毫秒；运行时客户端用 `endsAt - (本地时间 + (serverNow - 收到时本地时间))` 每秒刷新，暂停时 `endsAt` 为 `null`、`remainingMs` 为冻结值。
 - 已出局玩家仍能看到自己的身份牌，但不在 `aliveIds` 中。
-- 中途离开的玩家：其身份保留在 `roles` 记录中（主持人视角昵称显示为“已离开”）；主持人离开时自动转移房主，并同步更新 `game.hostId`。
+- 中途离开的玩家：其身份保留在 `roles` 记录中（主持人视角昵称显示为“已离开”）；主持人主动离开时优先转移给首位在线玩家，并同步更新 `game.hostId`；主动离场者与升任主持人者退出存活名单、不可再参与投票，身份保留在历史总览。若触发胜负条件则立即结算。普通断线仍保留座位和身份。
 
 ## 错误码
 
@@ -206,6 +206,8 @@
 | `UNKNOWN_ACTION` | 不支持的玩法动作 |
 | `INVALID_KIND` | 真心话大冒险：题型不是 truth / dare / any |
 | `INVALID_QUESTION` | 真心话大冒险：自定义题目长度不在 2~60 字 |
+| `DUPLICATE_QUESTION` | 真心话大冒险：同类型同文本题目已存在 |
+| `INVALID_TOKEN` | 当前连接已在目标房间，但提供的 token 无效 |
 | `NO_QUESTIONS` | 真心话大冒险：该范围没有可抽的题目 / 题库为空 |
 | `NEED_VOTE_RESULT` | 狼人杀：投票阶段需先录入投票结果 |
 | `NOT_VOTING` | 狼人杀：当前不在投票阶段 |
@@ -231,12 +233,12 @@
    - 同一连接重复带 token join 是幂等的：座位、房主身份、游戏局面都不变。
    - 新连接用同一 token 恢复时，旧连接被解绑（旧连接后续消息返回 `NOT_IN_ROOM`），不会产生重复玩家。
    - 重连可发生在任意阶段（`waiting` / `playing` / `finished`）。
-3. 只有 token 未命中（或未带 token）时，才把当前连接视为新玩家：先离开原房间，再按 `waiting` 阶段规则加入；昵称此时严格校验，空昵称返回 `INVALID_NICKNAME`。
+3. 同一已绑定连接未带 token 重复加入自己的房间时，也恢复原座位。跨房间的新加入先完整校验目标房间，再离开原房间；失败不影响旧座位。新玩家昵称严格校验，空昵称返回 `INVALID_NICKNAME`。
 4. 新玩家在 `playing` 阶段加入返回 `ROOM_PLAYING`，在 `finished` 阶段加入返回 `ROOM_FINISHED`。
 
 ### 客户端请求匹配（`utils/ws.js`）
 
-- `request(type, payload, { timeout, expectRoomId })`：`expectRoomId` 非空时，只有 `payload.roomId` 相同的 `state` 才会被当作本次请求的结果；`room.create` 不需要传。
+- `request(type, payload, { timeout, expectRoomId })`：只接受与本次请求 `seq` 相同的 `state`；若指定 `expectRoomId`，还须匹配 `payload.roomId`。建房不需要指定房间号；普通广播不能完成请求。断线后清除内存快照并拒绝未完成的请求。
 - `error` 只按 `seq` 匹配到对应请求；页面通过 `onMessage` 统一 toast 服务端业务错误，请求 `catch` 里只提示连接/超时等本地错误，避免重复弹窗。
 
 ## 后续计划（M3）

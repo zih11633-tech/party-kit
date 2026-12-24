@@ -297,3 +297,19 @@ test('room.onToggleReady 房主不发送、客人发送 player.ready', () => {
     ws.send = originalSend;
   }
 });
+
+test('room.applyState 同步房间号，复制和分享使用正确的房间号', () => {
+  const page = instantiate(roomDef);
+  page.roomId = '123456';
+  page.applyState(makeState());
+  let copied = '';
+  const original = wx.setClipboardData;
+  wx.setClipboardData = (options) => { copied = options.data; };
+  try {
+    page.onCopyRoomId();
+  } finally {
+    wx.setClipboardData = original;
+  }
+  assert.equal(copied, '123456');
+  assert.equal(page.onShareAppMessage().path, '/pages/room/room?roomId=123456');
+});

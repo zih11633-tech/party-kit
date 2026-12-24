@@ -64,7 +64,7 @@ function lastSent() {
   return fake.sent[fake.sent.length - 1];
 }
 
-test('连接成功后 request 只接受 expectRoomId 匹配的 state', async () => {
+test('连接成功后 request 只接受 seq 和 expectRoomId 均匹配的 state', async () => {
   const opening = ws.connect();
   fake.task.handlers.open();
   await opening;
@@ -72,6 +72,7 @@ test('连接成功后 request 只接受 expectRoomId 匹配的 state', async () 
 
   const req = ws.request('room.join', { roomId: '111111' }, { expectRoomId: '111111' });
   assert.equal(lastSent().type, 'room.join');
+  const requestSeq = lastSent().seq;
 
   let settled = false;
   req.then(
@@ -84,11 +85,14 @@ test('连接成功后 request 只接受 expectRoomId 匹配的 state', async () 
   );
 
   // 其他房间的 state 不应被认作本次请求的结果
-  pushMessage({ type: 'state', seq: null, payload: { roomId: '222222', phase: 'waiting' } });
+  pushMessage({ type: 'state', seq: requestSeq, payload: { roomId: '222222', phase: 'waiting' } });
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(settled, false);
 
   pushMessage({ type: 'state', seq: null, payload: { roomId: '111111', phase: 'waiting' } });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(settled, false, '同房间广播也不能完成请求');
+  pushMessage({ type: 'state', seq: requestSeq, payload: { roomId: '111111', phase: 'waiting' } });
   const state = await req;
   assert.equal(state.roomId, '111111');
 });
@@ -107,9 +111,9 @@ test('request 收到对应 seq 的 error 时 reject 并带 code', async () => {
   );
 });
 
-test('room.create 不带 expectRoomId 时接受任意 state', async () => {
+test('room.create 不带 expectRoomId 时也必须匹配 seq', async () => {
   const req = ws.request('room.create', { nickname: '房主', gameType: 'bomb' });
-  pushMessage({ type: 'state', seq: null, payload: { roomId: '888888', phase: 'waiting' } });
+  pushMessage({ type: 'state', seq: lastSent().seq, payload: { roomId: '888888', phase: 'waiting' } });
   const state = await req;
   assert.equal(state.roomId, '888888');
 });
@@ -133,7 +137,10 @@ test('断线重连成功后自动用 token 恢复座位，空昵称不发送 nic
     nickname: '',
   };
 
+  const pending = ws.request('room.join', { roomId: '111111' });
   fake.task.handlers.close();
+  await assert.rejects(pending, /连接已断开/);
+  assert.equal(ws.getLatestState(), null);
   assert.equal(ws.isConnected(), false);
 
   // 等待自动重连（首次重连延迟 1s）

@@ -77,10 +77,15 @@ def start_game(
     if not isinstance(source, list):
         source = []
     deck: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
     for item in source:
         question = normalize_question(item)
         if question is None:
             continue
+        key = (question["kind"], question["text"])
+        if key in seen:
+            continue
+        seen.add(key)
         deck.append(
             {
                 "id": f"q{len(deck) + 1}",
@@ -170,6 +175,8 @@ def apply_action(
                 "INVALID_QUESTION",
                 f"题目需要 {MIN_QUESTION_LENGTH}~{MAX_QUESTION_LENGTH} 个字",
             )
+        if any(q["kind"] == kind and q["text"] == cleaned for q in game["deck"]):
+            raise GameError("DUPLICATE_QUESTION", "该题目已在当前房间题库中")
         game["customSeq"] += 1
         game["deck"].append(
             {

@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
 
 from server.games import bomb
-from server.main import app
 
-client = TestClient(app)
 
 
 def recv_state(ws):
@@ -59,7 +56,7 @@ def start_two_player_game(host_ws, guest_ws) -> tuple[str, dict, dict]:
     return room_id, host_state, guest_state
 
 
-def test_create_room_returns_initial_state() -> None:
+def test_create_room_returns_initial_state(client) -> None:
     with client.websocket_connect("/ws") as ws:
         state = create_room(ws)
 
@@ -74,7 +71,7 @@ def test_create_room_returns_initial_state() -> None:
     assert state["game"] is None
 
 
-def test_second_player_join_broadcasts_to_both() -> None:
+def test_second_player_join_broadcasts_to_both(client) -> None:
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
     ) as guest_ws:
@@ -89,7 +86,7 @@ def test_second_player_join_broadcasts_to_both() -> None:
     assert guest_state["players"][0]["isHost"] is True
 
 
-def test_start_requires_guest_ready_and_hides_bomb() -> None:
+def test_start_requires_guest_ready_and_hides_bomb(client) -> None:
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
     ) as guest_ws:
@@ -120,7 +117,7 @@ def test_start_requires_guest_ready_and_hides_bomb() -> None:
     assert guest_state["phase"] == "playing"
 
 
-def test_guess_flow_and_finish(monkeypatch) -> None:
+def test_guess_flow_and_finish(client, monkeypatch) -> None:
     monkeypatch.setattr(bomb.random, "randint", lambda low, high: 50)
 
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
@@ -180,7 +177,7 @@ def test_guess_flow_and_finish(monkeypatch) -> None:
     assert guest_state["phase"] == "finished"
 
 
-def test_host_can_restart_after_finish(monkeypatch) -> None:
+def test_host_can_restart_after_finish(client, monkeypatch) -> None:
     monkeypatch.setattr(bomb.random, "randint", lambda low, high: 50)
 
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
@@ -204,7 +201,7 @@ def test_host_can_restart_after_finish(monkeypatch) -> None:
     assert guest_state["phase"] == "playing"
 
 
-def test_reconnect_with_token_restores_seat() -> None:
+def test_reconnect_with_token_restores_seat(client) -> None:
     with client.websocket_connect("/ws") as host_ws:
         host_state = create_room(host_ws)
         room_id = host_state["roomId"]
@@ -228,7 +225,7 @@ def test_reconnect_with_token_restores_seat() -> None:
             assert rejoined["you"]["token"] == token
 
 
-def test_host_leave_transfers_host_and_empty_room_removed() -> None:
+def test_host_leave_transfers_host_and_empty_room_removed(client) -> None:
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
     ) as guest_ws:
@@ -253,7 +250,7 @@ def test_host_leave_transfers_host_and_empty_room_removed() -> None:
         assert error["code"] == "ROOM_NOT_FOUND"
 
 
-def test_join_errors() -> None:
+def test_join_errors(client) -> None:
     with client.websocket_connect("/ws") as ws:
         send_join(ws, "000000")
         error = recv_error(ws)
@@ -268,7 +265,7 @@ def test_join_errors() -> None:
         assert error["code"] == "NOT_IN_ROOM"
 
 
-def test_join_rejected_while_playing() -> None:
+def test_join_rejected_while_playing(client) -> None:
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
     ) as guest_ws, client.websocket_connect("/ws") as third_ws:
@@ -288,7 +285,7 @@ def send_join_raw(ws, room_id: str, payload_extra: dict | None = None) -> None:
     ws.send_json({"type": "room.join", "seq": 50, "payload": payload})
 
 
-def test_repeat_token_join_same_connection_keeps_seat() -> None:
+def test_repeat_token_join_same_connection_keeps_seat(client) -> None:
     """同一连接重复带 token join：不丢座位、不产生重复玩家、playerId 不变。"""
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
@@ -315,7 +312,7 @@ def test_repeat_token_join_same_connection_keeps_seat() -> None:
     assert host_state["players"][1]["nickname"] == "小明"
 
 
-def test_host_repeat_join_keeps_host_identity() -> None:
+def test_host_repeat_join_keeps_host_identity(client) -> None:
     """房主重复带 token join：仍是房主、仍是同一 playerId。"""
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
@@ -340,7 +337,7 @@ def test_host_repeat_join_keeps_host_identity() -> None:
     assert host_state["players"][0]["isHost"] is True
 
 
-def test_repeat_join_during_playing_restores_seat(monkeypatch) -> None:
+def test_repeat_join_during_playing_restores_seat(client, monkeypatch) -> None:
     """游戏进行中重复带 token join：正常恢复座位，局面不被破坏。"""
     monkeypatch.setattr(bomb.random, "randint", lambda low, high: 50)
 
@@ -363,7 +360,7 @@ def test_repeat_join_during_playing_restores_seat(monkeypatch) -> None:
     assert rejoined["players"][1]["online"] is True
 
 
-def test_reconnect_with_empty_nickname_keeps_original() -> None:
+def test_reconnect_with_empty_nickname_keeps_original(client) -> None:
     """重连传空字符串昵称：保留原昵称而不是报 INVALID_NICKNAME。"""
     with client.websocket_connect("/ws") as host_ws:
         host_state = create_room(host_ws)
@@ -387,7 +384,7 @@ def test_reconnect_with_empty_nickname_keeps_original() -> None:
     assert host_state["players"][1]["nickname"] == "小明"
 
 
-def test_reconnect_without_nickname_field_keeps_original() -> None:
+def test_reconnect_without_nickname_field_keeps_original(client) -> None:
     """重连不传 nickname（None）：保留原昵称。"""
     with client.websocket_connect("/ws") as host_ws:
         host_state = create_room(host_ws)
@@ -407,7 +404,7 @@ def test_reconnect_without_nickname_field_keeps_original() -> None:
     assert rejoined["players"][1]["nickname"] == "小明"
 
 
-def test_new_player_join_still_requires_nickname() -> None:
+def test_new_player_join_still_requires_nickname(client) -> None:
     """普通新玩家加入仍严格校验昵称（空串 / 缺省都不行）。"""
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
@@ -424,7 +421,7 @@ def test_new_player_join_still_requires_nickname() -> None:
         assert error["code"] == "INVALID_NICKNAME"
 
 
-def test_second_connection_with_same_token_takes_over_seat() -> None:
+def test_second_connection_with_same_token_takes_over_seat(client) -> None:
     """不同连接用同一 token 恢复：不产生重复玩家，旧连接被解绑。"""
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
@@ -454,7 +451,7 @@ def test_second_connection_with_same_token_takes_over_seat() -> None:
             assert error["code"] == "NOT_IN_ROOM"
 
 
-def test_join_finished_room_has_distinct_error(monkeypatch) -> None:
+def test_join_finished_room_has_distinct_error(client, monkeypatch) -> None:
     """finished 阶段新玩家加入：报 ROOM_FINISHED，与进行中的 ROOM_PLAYING 区分。"""
     monkeypatch.setattr(bomb.random, "randint", lambda low, high: 50)
 
@@ -487,14 +484,14 @@ def send_create_game(ws, game_type: str, nickname: str = "房主") -> None:
     )
 
 
-def test_create_room_rejects_unsupported_game() -> None:
+def test_create_room_rejects_unsupported_game(client) -> None:
     with client.websocket_connect("/ws") as ws:
         send_create_game(ws, "chess")
         error = recv_error(ws)
         assert error["code"] == "UNSUPPORTED_GAME"
 
 
-def test_truth_room_draw_and_custom_question() -> None:
+def test_truth_room_draw_and_custom_question(client) -> None:
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
     ) as guest_ws:
@@ -552,7 +549,7 @@ def test_truth_room_draw_and_custom_question() -> None:
         assert error["code"] == "INVALID_KIND"
 
 
-def test_werewolf_requires_enough_players() -> None:
+def test_werewolf_requires_enough_players(client) -> None:
     with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
         "/ws"
     ) as guest_ws:
@@ -571,7 +568,7 @@ def test_werewolf_requires_enough_players() -> None:
         assert "6" in error["message"]
 
 
-def test_werewolf_room_roles_and_host_flow() -> None:
+def test_werewolf_room_roles_and_host_flow(client) -> None:
     from contextlib import ExitStack
 
     with ExitStack() as stack:
@@ -674,3 +671,69 @@ def test_werewolf_room_roles_and_host_flow() -> None:
         eliminated_view = states[id(guests[0])]["game"]
         assert eliminated_view["yourRole"] is not None
         assert guest_id not in eliminated_view["aliveIds"]
+
+
+def test_join_denied_preserves_current_room_and_host(client):
+    with client.websocket_connect("/ws") as host, client.websocket_connect("/ws") as other:
+        old = create_room(host)
+        target = create_room(other)
+        send_join(host, target["roomId"], nickname="")
+        assert recv_error(host)["code"] == "INVALID_NICKNAME"
+        send_join(host, old["roomId"], nickname="房主", token=old["you"]["token"])
+        restored = recv_state(host)
+        assert restored["roomId"] == old["roomId"]
+        assert restored["you"] == old["you"]
+
+
+def test_repeat_join_without_token_keeps_existing_host(client):
+    with client.websocket_connect("/ws") as ws:
+        old = create_room(ws)
+        send_join(ws, old["roomId"], nickname="房主")
+        state = recv_state(ws)
+        assert state["you"] == old["you"]
+        assert len(state["players"]) == 1
+
+
+def test_state_seq_only_echoed_to_requester(client):
+    with client.websocket_connect("/ws") as host, client.websocket_connect("/ws") as guest:
+        send_create(host)
+        created = host.receive_json()
+        assert created["seq"] == 1
+        send_join(guest, created["payload"]["roomId"])
+        broadcast = host.receive_json()
+        reply = guest.receive_json()
+        assert broadcast["type"] == reply["type"] == "state"
+        assert broadcast["seq"] is None
+        assert reply["seq"] == 2
+
+
+def test_truth_restarts_and_resets_deck_for_all_players(client):
+    with client.websocket_connect("/ws") as host, client.websocket_connect("/ws") as guest:
+        send_create_game(host, "truth")
+        room = recv_state(host)
+        send_join(guest, room["roomId"])
+        recv_state(host)
+        recv_state(guest)
+        guest.send_json({"type": "player.ready", "seq": 3, "payload": {"ready": True}})
+        recv_state(host)
+        recv_state(guest)
+        # 客户端传入的牌堆不能替换内置题库。
+        host.send_json({"type": "game.start", "seq": 4, "payload": {"questions": []}})
+        recv_state(host)
+        recv_state(guest)
+        guest.send_json({"type": "game.action", "seq": 5, "payload": {"action": "draw"}})
+        recv_state(host)
+        recv_state(guest)
+        guest.send_json({"type": "game.action", "seq": 6, "payload": {"action": "add", "kind": "dare", "text": "学猫叫三声"}})
+        recv_state(host)
+        recv_state(guest)
+        guest.send_json({"type": "game.start", "seq": 7, "payload": {}})
+        assert recv_error(guest)["code"] == "NOT_HOST"
+        host.send_json({"type": "game.start", "seq": 8, "payload": {}})
+        a, b = recv_state(host), recv_state(guest)
+        assert a["game"] == b["game"]
+        assert a["phase"] == "playing"
+        assert a["game"]["current"] is None
+        assert a["game"]["customCount"] == a["game"]["historyCount"] == 0
+        for kind in ("truth", "dare"):
+            assert a["game"]["counts"][kind]["total"] == a["game"]["counts"][kind]["remaining"] == 20

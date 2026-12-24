@@ -375,3 +375,12 @@ test('werewolf 结算阶段显示胜方并隐藏流程控制', () => {
   assert.equal(page.data.canNext, false);
   assert.equal(page.data.canVote, false);
 });
+
+test('truth / werewolf 断线时解除发送锁定', () => {
+  for (const definition of [truthDef, werewolfDef]) {
+    const page = instantiate(definition);
+    page.data.sending = true;
+    page.handleMessage({ type: 'ws.close' });
+    assert.equal(page.data.sending, false);
+  }
+});

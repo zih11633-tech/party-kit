@@ -55,11 +55,12 @@ async def _dispatch(
     websocket: WebSocket,
     message_type: str,
     payload: dict[str, Any],
+    seq: int | None = None,
 ) -> bool:
     """把业务消息分发给 RoomManager；返回 False 表示消息类型不受支持。"""
     if message_type == "room.create":
         await rooms.create_room(
-            websocket, payload.get("nickname"), payload.get("gameType", "bomb")
+            websocket, payload.get("nickname"), payload.get("gameType", "bomb"), seq
         )
     elif message_type == "room.join":
         await rooms.join_room(
@@ -67,15 +68,16 @@ async def _dispatch(
             payload.get("roomId"),
             payload.get("nickname"),
             payload.get("token"),
+            seq,
         )
     elif message_type == "room.leave":
         await rooms.leave_room(websocket)
     elif message_type == "player.ready":
-        await rooms.set_ready(websocket, payload.get("ready"))
+        await rooms.set_ready(websocket, payload.get("ready"), seq)
     elif message_type == "game.start":
-        await rooms.start_game(websocket, payload)
+        await rooms.start_game(websocket, payload, seq)
     elif message_type == "game.action":
-        await rooms.game_action(websocket, payload.get("action"), payload)
+        await rooms.game_action(websocket, payload.get("action"), payload, seq)
     else:
         return False
     return True
@@ -143,7 +145,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 continue
 
             try:
-                handled = await _dispatch(websocket, message_type, payload)
+                handled = await _dispatch(websocket, message_type, payload, seq)
             except GAME_ERRORS as exc:
                 await connections.send_json(
                     websocket, make_error(exc.code, exc.message, seq)

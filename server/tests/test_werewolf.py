@@ -230,3 +230,18 @@ def test_unknown_action_rejected() -> None:
     with pytest.raises(werewolf.GameError) as exc_info:
         werewolf.apply_action(game, [], game["hostId"], "dance", {})
     assert exc_info.value.code == "UNKNOWN_ACTION"
+
+
+def test_roster_sync_withdraws_new_host_and_departed_players(monkeypatch):
+    monkeypatch.setattr(werewolf.random, "shuffle", lambda roles: None)
+    ids = ["host", "p1", "p2", "p3", "p4", "p5", "p6"]
+    game = werewolf.start_game(ids, "host")
+    # p1/p2 是狼人，p3 是预言家；升任主持人不能继续参与对局。
+    assert werewolf.sync_roster(game, ["p1", "p2", "p3", "p4", "p5", "p6"], "p1") == "night"
+    snap = werewolf.public_snapshot(game, "night", viewer_id="p1", is_host=True)
+    assert snap["yourRole"] is None and len(snap["roles"]) == 6
+    assert "p1" in snap["eliminated"] and "p1" not in snap["aliveIds"]
+    assert werewolf.apply_action(game, ids, "p1", "phase.next", {}) == "day"
+    assert werewolf.sync_roster(game, ["p1", "p3", "p4", "p5", "p6"], "p1") == "finished"
+    assert game["winner"] == "villager"
+    assert {"p1", "p2"}.issubset(game["eliminated"])

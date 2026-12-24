@@ -124,6 +124,9 @@ Page({
       const info = message.payload || {};
       if (info.message) wx.showToast({ title: info.message, icon: 'none' });
       this.setData({ sending: false });
+    } else if (message.type === 'ws.close') {
+      this.setData({ sending: false });
+      wx.showToast({ title: '连接已断开，正在重连…', icon: 'none' });
     }
   },
 
