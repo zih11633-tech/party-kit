@@ -1,0 +1,13 @@
+{
+  "pages": [
+    "pages/lobby/lobby"
+  ],
+  "window": {
+    "navigationBarTitleText": "聚会工具箱",
+    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f6f7f9"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

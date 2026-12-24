@@ -4,15 +4,22 @@
 
 完整规划见 [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)。
 
-## 当前进度
+## 当前进度（2026-12-24）
 
-- [x] M0 文档、目录骨架与最小后端服务
-- [x] `GET /health` 健康检查
-- [x] `WS /ws` 连接与 JSON 消息信封检查
-- [x] `heartbeat` / `heartbeat.ack` 连通性验证
-- [ ] M1 房间创建、加入、离开、准备与断线重连
-- [ ] M1 数字炸弹服务端状态机
-- [ ] M1 原生小程序大厅、房间页与分享邀请
+- [x] 项目规划、基础目录、`.gitignore` 与环境变量模板
+- [x] FastAPI 最小服务：`GET /health`
+- [x] WebSocket `/ws`：JSON 信封检查、心跳应答与错误响应
+- [x] 原生小程序最小骨架：`app.js`、`app.json`、`app.wxss`、大厅占位页
+- [x] WebSocket M0 协议说明：`docs/WS_PROTOCOL.md`
+- [x] 当前工作环境自动化测试：4 项通过（Python 3.13.5）
+- [x] **本机验证**：已在 conda `zyj_DL_gpu`（Python 3.10.21）复跑 4 项测试通过
+- [x] **Git 仓库**：已初始化并完成 M0 提交
+- [ ] **待用户操作**：注册个人主体小程序并将真实 AppID 写入 `miniprogram/project.config.json`
+- [ ] M1：房间创建、加入、离开、准备与断线重连
+- [ ] M1：数字炸弹服务端状态机
+- [ ] M1：小程序大厅业务、房间页与分享邀请
+
+> 当前状态：M0 工程与本机验证已完成，待用户注册 AppID 后进入 M1。
 
 ## 技术栈
 
@@ -57,7 +64,7 @@ python -m pytest server/tests -q
 
 ```text
 party-kit/
-├── docs/                 # 项目规划与交接文档
+├── docs/                 # 项目规划、协议与交接文档
 ├── server/
 │   ├── main.py           # FastAPI 入口、REST 与 WebSocket 路由
 │   ├── ws_manager.py     # WebSocket 连接管理
@@ -65,15 +72,15 @@ party-kit/
 │   ├── data/              # 题库数据
 │   ├── tests/             # 后端烟测
 │   └── requirements*.txt
-├── miniprogram/           # 原生微信小程序（M1 初始化）
+├── miniprogram/           # 原生微信小程序最小骨架（大厅占位页）
 ├── README.md
 └── .gitignore
 ```
 
+## 导入微信开发者工具
+
+选择「导入项目」，目录指向 `miniprogram/`。`project.config.json` 当前使用占位 AppID `touristappid`，取得真实 AppID 后再替换。开发期关闭了 `urlCheck`，正式上线前必须恢复域名校验并配置合法域名。
+
 ## 安全提醒
 
 不要提交 AppSecret、服务器密码、`.env` 或真实用户数据。第一版不开放公共题目投稿；题库上线前需逐条人工审核。
-
-## 许可证
-
-[MIT](LICENSE)

@@ -2,7 +2,7 @@
 
 > 本文档是项目的**唯一事实来源**，用于交接给执行开发的大模型。所有已对齐的决策以本文为准；如需变更，在文末「变更日志」中记录。
 >
-> 更新日期：2026-12-24　｜　当前阶段：M0（后端最小骨架已生成；AppID 注册待用户执行）
+> 更新日期：2026-12-24　｜　当前阶段：M0（工程骨架已生成；目标环境验证、Git 初始化与 AppID 注册待完成）
 
 ---
 
@@ -206,7 +206,7 @@ waiting → playing → finished
 | 2 月上旬 | M4 部署 | Nginx + SSL + 配置合法域名；备案通过 |
 | 2 月中下旬 | M5 上线与履历 | 提审、修复、上线；GitHub 仓库整理、README、截图、演示 |
 
-> **M0 当前执行状态（2026-12-24）**：项目目录与后端最小骨架已生成；`GET /health`、`WS /ws` 心跳应答及错误消息处理已实现；4 项自动化测试已在用户的 `zyj_DL_gpu` conda 环境（Python 3.10.21）复跑并全部通过。个人小程序 AppID 注册仍待用户完成。
+> **M0 当前执行状态（2026-12-24）**：已生成后端最小骨架、原生小程序占位工程、基础协议说明与自动化测试；`GET /health`、`WS /ws` 心跳应答及错误消息处理已实现。4 项自动化测试已在用户的 `zyj_DL_gpu`（Python 3.10.21）环境复跑通过，Git 仓库已初始化并提交。真实 AppID 注册仍待用户完成。
 
 ---
 
@@ -322,5 +322,6 @@ waiting → playing → finished
 
 - 2026-12-24：初版。对齐个人主体、聚会工具定位、FastAPI 自建后端、原生 JS、数字炸弹 + 真心话大冒险优先、狼人杀发身份 + 倒计时、题库分层、寒假前上线目标、MIT、仓库名 `party-kit`。
 - 2026-12-24：M0 环境检查完成，确认 conda 环境为 `zyj_DL_gpu`（Python 3.10.21）；创建项目目录与骨架。
-- 2026-12-24：补齐 `server/main.py`、`server/ws_manager.py`、玩法目录、空题库与自动化测试；实现 `/health` 和 WebSocket heartbeat 基础协议；当前环境 4 项测试通过，待在目标 conda 环境复核。
-- 2026-12-24：采用 starter 骨架（包结构 + JSON 信封校验 + heartbeat.ack + 4 项 pytest）合并入工作目录，并在 `zyj_DL_gpu` 环境复跑 4 项测试全部通过；补充 `.pytest_cache/` 忽略项。
+- 2026-12-24：补齐 `server/main.py`、`server/ws_manager.py`、玩法目录、空题库与自动化测试；实现 `/health` 和 WebSocket heartbeat 基础协议；当前工作环境（Python 3.13.5）4 项测试通过，待在目标 conda 环境复核。
+- 2026-12-24：补齐原生小程序最小骨架（`app.js`、`app.json`、`app.wxss`、大厅占位页与 `project.config.json`）及 `docs/WS_PROTOCOL.md`；更新 README，明确 M0 尚待本机 Python 3.10.21 验证、真实 AppID 和 Git 初始化。
+- 2026-12-24：归档 starter v2 替换旧版文件；在 `zyj_DL_gpu` 环境复跑 4 项测试通过；M0 本机验证与 Git 初始化已完成，待用户注册 AppID 后进入 M1。

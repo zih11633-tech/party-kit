@@ -1,0 +1,47 @@
+.page {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 72rpx 40rpx 48rpx;
+}
+
+.hero {
+  padding: 32rpx 8rpx 56rpx;
+}
+
+.title {
+  font-size: 52rpx;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+}
+
+.subtitle {
+  margin-top: 18rpx;
+  color: #68717d;
+  font-size: 28rpx;
+}
+
+.panel {
+  padding: 36rpx;
+  background: #ffffff;
+  border-radius: 24rpx;
+  box-shadow: 0 8rpx 32rpx rgba(27, 39, 51, 0.05);
+}
+
+.panel-title {
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.panel-text {
+  margin-top: 18rpx;
+  color: #68717d;
+  font-size: 27rpx;
+  line-height: 1.7;
+}
+
+.footer {
+  margin-top: 44rpx;
+  color: #9aa1aa;
+  font-size: 24rpx;
+  text-align: center;
+}

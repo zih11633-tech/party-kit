@@ -1,31 +1,27 @@
 # Python
 __pycache__/
 *.py[cod]
-*.egg-info/
+.pytest_cache/
 .venv/
 venv/
-.pytest_cache/
 
-# 环境变量与密钥
+# Secrets / local configuration
 .env
 .env.*
 !.env.example
 
-# 数据库与本地数据
-*.db
-*.sqlite
-*.sqlite3
-
-# 小程序本地配置
-project.private.config.json
-miniprogram_npm/
-node_modules/
-
-# IDE / 系统
+# Editors / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 
-# 日志
+# 小程序本地配置与依赖
+project.private.config.json
+miniprogram_npm/
+node_modules/
+
+# Local data and logs
+*.db
+*.sqlite3
 *.log

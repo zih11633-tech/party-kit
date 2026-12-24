@@ -1,0 +1,13 @@
+<view class="page">
+  <view class="hero">
+    <view class="title">{{projectName}}</view>
+    <view class="subtitle">线下聚会的轻量辅助工具</view>
+  </view>
+
+  <view class="panel">
+    <view class="panel-title">准备就绪</view>
+    <view class="panel-text">{{notice}}</view>
+  </view>
+
+  <view class="footer">本项目当前处于开发阶段</view>
+</view>
