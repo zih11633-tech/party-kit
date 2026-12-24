@@ -921,11 +921,15 @@ def test_truth_room_category_pack_and_switch(client) -> None:
         assert a["game"]["packName"] == "家庭类"
         assert a["category"] == "family"
         packs = {p["key"]: p for p in a["game"]["packs"]}
-        assert set(packs) == {"mixed", "family", "classmate", "friends", "crush"}
-        assert packs["family"]["truth"] == 25 and packs["family"]["dare"] == 25
-        assert packs["mixed"]["total"] == packs["family"]["total"] + packs["classmate"]["total"] + packs["friends"]["total"] + packs["crush"]["total"]
-        assert a["game"]["counts"]["truth"]["total"] == 25
-        assert a["game"]["counts"]["dare"]["total"] == 25
+        assert set(packs) == set(truth.PACKS)
+        for category in truth.CATEGORIES:
+            expected = 25 if category in ("couple", "holiday") else 60
+            assert packs[category]["truth"] == packs[category]["dare"] == expected
+            assert packs[category]["total"] == 2 * expected
+        assert packs["mixed"]["total"] == 820
+        assert packs["mixed"]["truth"] == packs["mixed"]["dare"] == 410
+        assert a["game"]["counts"]["truth"]["total"] == 60
+        assert a["game"]["counts"]["dare"]["total"] == 60
 
         # 抽到的题只能来自家庭类（或混合类）
         guest.send_json({"type": "game.action", "seq": 5, "payload": {"action": "draw", "kind": "truth"}})
@@ -944,7 +948,7 @@ def test_truth_room_category_pack_and_switch(client) -> None:
         host_state = recv_state(host)
         recv_state(guest)
         assert host_state["game"]["customCount"] == 1
-        assert host_state["game"]["counts"]["dare"]["total"] == 26
+        assert host_state["game"]["counts"]["dare"]["total"] == 61
 
         # 房主切换题库：重新洗牌、清空自定义题与记录，新分类立即生效
         host.send_json({"type": "game.start", "seq": 7, "payload": {"category": "crush"}})
@@ -952,7 +956,19 @@ def test_truth_room_category_pack_and_switch(client) -> None:
         assert a["game"]["pack"] == b["game"]["pack"] == "crush"
         assert a["category"] == "crush"
         assert a["game"]["customCount"] == a["game"]["historyCount"] == 0
-        assert a["game"]["counts"]["truth"]["total"] == 25
+        assert a["game"]["counts"]["truth"]["total"] == 60
+
+        # 新增场景同样可独立建包、切换和抽题。
+        for category, label, expected in (("icebreaker", "破冰新人类", 60), ("workplace", "职场同事类", 60), ("couple", "情侣类", 25), ("holiday", "节日聚会类", 25)):
+            host.send_json({"type": "game.start", "seq": 10, "payload": {"category": category}})
+            a, b = recv_state(host), recv_state(guest)
+            assert a["game"]["pack"] == b["game"]["pack"] == category
+            assert a["game"]["counts"]["truth"]["total"] == expected
+            assert a["game"]["counts"]["dare"]["total"] == expected
+            guest.send_json({"type": "game.action", "seq": 11, "payload": {"action": "draw", "kind": "dare"}})
+            a, b = recv_state(host), recv_state(guest)
+            assert a["game"]["current"] == b["game"]["current"]
+            assert a["game"]["current"]["categoryName"] == label
 
         # 非房主不能切换；非法分类返回 INVALID_CATEGORY
         guest.send_json({"type": "game.start", "seq": 8, "payload": {"category": "friends"}})

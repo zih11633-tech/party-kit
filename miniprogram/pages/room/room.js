@@ -15,6 +15,10 @@ const TRUTH_PACK_NAMES = {
   classmate: '同学聚会类',
   friends: '好友爽玩类',
   crush: '暧昧类',
+  icebreaker: '破冰新人类',
+  workplace: '职场同事类',
+  couple: '情侣类',
+  holiday: '节日聚会类',
 };
 
 // 各玩法对应的对局页面

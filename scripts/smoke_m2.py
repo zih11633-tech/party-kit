@@ -78,9 +78,9 @@ async def smoke_truth() -> None:
     truth_total = game["counts"]["truth"]["total"]
     dare_total = game["counts"]["dare"]["total"]
     assert game["pack"] == "mixed"
-    assert truth_total == dare_total == 100
-    assert {p["key"] for p in game["packs"]} == {"mixed", "family", "classmate", "friends", "crush"}
-    print(f"[truth 1] 开局成功，混合类题库 {truth_total} 真心话 + {dare_total} 大冒险，共 5 个分类")
+    assert truth_total == dare_total == 410
+    assert {p["key"] for p in game["packs"]} == {"mixed", "family", "classmate", "friends", "crush", "icebreaker", "workplace", "couple", "holiday"}
+    print(f"[truth 1] 开局成功，混合类题库 {truth_total} 真心话 + {dare_total} 大冒险，共 9 个分类")
 
     texts = set()
     for _ in range(3):
@@ -101,18 +101,30 @@ async def smoke_truth() -> None:
     assert states["host"]["game"]["counts"]["dare"]["total"] == dare_total + 1
     print("[truth 3] 房间内自定义题生效")
 
-    # 房主切换到「家庭类」：重新洗牌、清空自定义题，题库只剩家庭类 25+25
+    # 房主切换到「家庭类」：重新洗牌、清空自定义题，题库只剩家庭类 60+60
     await host.send("game.start", {"category": "family"})
     states = await drain(both)
     family = states["host"]["game"]
     assert family["pack"] == "family"
-    assert family["counts"]["truth"]["total"] == 25
-    assert family["counts"]["dare"]["total"] == 25
+    assert family["counts"]["truth"]["total"] == 60
+    assert family["counts"]["dare"]["total"] == 60
     assert family["customCount"] == 0
     await guest.send("game.action", {"action": "draw", "kind": "truth"})
     states = await drain(both)
     assert states["guest"]["game"]["current"]["categoryName"] == "家庭类"
     print("[truth 4] 房主切换家庭类题库成功，抽到题目均属家庭类")
+
+    for category, label, expected in (("icebreaker", "破冰新人类", 60), ("workplace", "职场同事类", 60), ("couple", "情侣类", 25), ("holiday", "节日聚会类", 25)):
+        await host.send("game.start", {"category": category})
+        states = await drain(both)
+        game = states["host"]["game"]
+        assert game["pack"] == category
+        assert game["counts"]["truth"]["total"] == game["counts"]["dare"]["total"] == expected
+        await guest.send("game.action", {"action": "draw", "kind": "dare"})
+        states = await drain(both)
+        assert states["host"]["game"]["current"]["categoryName"] == label
+        assert states["host"]["game"]["current"] == states["guest"]["game"]["current"]
+    print("[truth 5] 破冰、职场、情侣及节日题库切换、抽题及双端同步成功")
 
     # 非房主切换题库被拒绝
     await guest.send("game.start", {"category": "crush"})

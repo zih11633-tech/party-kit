@@ -128,7 +128,7 @@ def test_unknown_action_rejected() -> None:
 def test_builtin_questions_file_is_healthy() -> None:
     """内置题库：结构合法、分类齐全、每类题量足够、无重复。"""
     questions = truth.load_questions()
-    assert len(questions) >= 200
+    assert len(questions) == 820
     kinds = {q["kind"] for q in questions}
     assert kinds == {"truth", "dare"}
     assert all(2 <= len(q["text"]) <= 60 for q in questions)
@@ -138,7 +138,8 @@ def test_builtin_questions_file_is_healthy() -> None:
     for category in truth.CATEGORIES:
         for kind in truth.KINDS:
             count = sum(1 for q in questions if q["category"] == category and q["kind"] == kind)
-            assert count >= 20, f"{category}/{kind} 题目不足 20 道"
+            expected = 25 if category in ("couple", "holiday") else 60
+            assert count == expected, f"{category}/{kind} 应为 {expected} 道"
 
 
 def test_category_pack_filters_questions() -> None:
@@ -193,3 +194,24 @@ def test_duplicate_question_cannot_enter_deck():
         truth.apply_action(game, ["p1", "p2"], "p2", "add", {"kind": "truth", "text": "真心话一"})
     assert error.value.code == "DUPLICATE_QUESTION"
     assert len(game["deck"]) == 3
+
+@pytest.mark.parametrize("pack", truth.PACKS)
+def test_expanded_question_pack_exhaustion(pack):
+    """九个入口逐类抽完所有真心话、大冒险，不重复且正确重置。"""
+    game = truth.start_game(["p1", "p2"], "p1", {"category": pack})
+    total = 410 if pack == truth.MIXED else (25 if pack in ("couple", "holiday") else 60)
+    for kind in truth.KINDS:
+        seen = set()
+        for _ in range(total):
+            truth.apply_action(game, ["p1", "p2"], "p1", "draw", {"kind": kind})
+            current = game["current"]
+            assert current["kind"] == kind
+            assert current["text"] not in seen
+            if pack != truth.MIXED:
+                assert current["category"] == pack
+            seen.add(current["text"])
+        assert len(seen) == total
+        assert truth.public_snapshot(game, "playing")["counts"][kind]["remaining"] == 0
+        truth.apply_action(game, ["p1", "p2"], "p2", "draw", {"kind": kind})
+        assert game["current"]["text"] in seen
+        assert truth.public_snapshot(game, "playing")["counts"][kind]["remaining"] == total - 1

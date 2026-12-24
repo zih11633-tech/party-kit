@@ -3,7 +3,7 @@ const ws = require('../../utils/ws');
 const GAMES = [
   { key: "doudizhu", name: "斗地主", desc: "三人好友房，叫地主、轮流出牌", available: true },
   { key: 'bomb', name: '数字炸弹', desc: '轮流猜数，猜中炸弹的人输', available: true },
-  { key: 'truth', name: '真心话大冒险', desc: '五类题库不重复抽题，可加自定义题', available: true },
+  { key: 'truth', name: '真心话大冒险', desc: '七类题库不重复抽题，可加自定义题', available: true },
   { key: 'werewolf', name: '狼人杀助手', desc: '自由配置身份、随机私密发牌与计时', available: true },
 ];
 
@@ -14,6 +14,10 @@ const TRUTH_PACKS = [
   { key: 'classmate', name: '同学聚会类', desc: '校园回忆与同窗趣事' },
   { key: 'friends', name: '好友爽玩类', desc: '熟人局放开玩' },
   { key: 'crush', name: '暧昧类', desc: '轻松心动小互动' },
+  { key: 'icebreaker', name: '破冰新人类', desc: '初次见面不尴尬' },
+  { key: 'workplace', name: '职场同事类', desc: '团建与同事聚餐' },
+  { key: 'couple', name: '情侣类', desc: '伴侣日常与默契' },
+  { key: 'holiday', name: '节日聚会类', desc: '节日习俗与团聚' },
 ];
 
 Page({

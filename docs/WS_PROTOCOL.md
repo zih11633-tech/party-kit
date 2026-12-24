@@ -26,7 +26,7 @@
 
 | type | payload | 说明 |
 |---|---|---|
-| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }`；真心话可带 `"category": "family"` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu`；真心话 `category` 取 `mixed`（缺省）/ `family` / `classmate` / `friends` / `crush`；房主自动准备 |
+| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }`；真心话可带 `"category": "family"` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu`；真心话 `category` 取 `mixed`（缺省）/ `family` / `classmate` / `friends` / `crush` / `icebreaker` / `workplace` / `couple` / `holiday`；房主自动准备 |
 | `room.join` | `{ "roomId": "482913", "nickname": "小红" }` | 加入房间（仅 `waiting` 阶段可加入） |
 | `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位；`nickname` 可省略或传空串（保留原昵称），传非空则更新昵称 |
 | `room.leave` | `{}` | 主动离开房间；房主离开时自动转移房主，房间无人则关闭 |
@@ -113,7 +113,7 @@
 
 - `game.start` 可传布尔值 `truthDare`；默认 false，空配置重开继承上局。开启时猜中者结算产生 `challenge: {status: "pending", playerId}`。
 - 仅猜中者可在 finished 阶段调用 `game.action {action: "challenge.choose", kind: "truth" | "dare" | "skip"}`。题目由内置题库随机抽取并广播；status 为 drawn 或 skipped，不可重复选择。参与自愿，可跳过，不验证是否实际完成。房主可重开。
-- 联动使用扩容后的 200 道内置题目（混合类，按所选真心话或大冒险类型抽取），不更改独立真心话大冒险房间的题库分类或抽卡记录。
+- 联动使用扩容后的 820 道内置题目（混合类，按所选真心话或大冒险类型抽取），不更改独立真心话大冒险房间的题库分类或抽卡记录。
 
 ## 斗地主（`gameType: "doudizhu"`）
 
@@ -127,8 +127,8 @@
 
 ## 真心话大冒险（`gameType: "truth"`）
 
-- 内置题库共 200 道题，分为 4 个场景：`family`（家庭类）、`classmate`（同学聚会类）、`friends`（好友爽玩类）、`crush`（暧昧类），每类 25 道真心话 + 25 道大冒险；`mixed`（混合类）把 4 类题目全部混在一起抽。
-- 建房时用 `room.create { "gameType": "truth", "category": "family" }` 选择题库分类（缺省 `mixed`，非法值返回 `INVALID_CATEGORY`）；房间快照顶层会带 `category`。
+- 内置题库共 820 道题，分为 8 个场景：`family`（家庭类，60+60）、`classmate`（同学聚会类，60+60）、`friends`（好友爽玩类，60+60）、`crush`（暧昧类，60+60）、`icebreaker`（破冰新人类，60+60）、`workplace`（职场同事类，60+60）、`couple`（情侣类，25+25）、`holiday`（节日聚会类，25+25）；`mixed`（混合类）把 8 类题目全部混在一起抽（410+410）。
+- 建房时用 `room.create { "gameType": "truth", "category": "family" }` 选择题库分类（缺省 `mixed`，合法值 `mixed` / `family` / `classmate` / `friends` / `crush` / `icebreaker` / `workplace` / `couple` / `holiday`，非法值返回 `INVALID_CATEGORY`）；房间快照顶层会带 `category`。
 - 房主 `game.start {}` 开始：按当前分类筛题、洗牌并清空使用记录；`phase` 始终为 `playing`。`finished` 阶段或游戏中房主再次 `game.start` 即“重新洗牌”，清除抽卡历史和本局自定义题；`game.start { "category": "crush" }` 可切换到其他分类（重新洗牌并清空记录）。客户端不能通过 `questions` 覆盖内置题库。
 - 抽到的题只会来自当前分类（无分类的旧题与自定义题归入混合类，任何分类下都可抽到）；抽过的题不会重复，某类题抽完后自动重置该类的使用记录再抽。
 - 任意玩家可添加自定义题目，只加入**当前房间**的牌堆，不写回题库文件；自定义题跟随当前房间分类，同类型同文本的题目（去除首尾空格后）不可重复添加。
@@ -145,15 +145,19 @@
   "pack": "family",
   "packName": "家庭类",
   "packs": [
-    { "key": "mixed", "name": "混合类", "truth": 100, "dare": 100, "total": 200 },
-    { "key": "family", "name": "家庭类", "truth": 25, "dare": 25, "total": 50 },
-    { "key": "classmate", "name": "同学聚会类", "truth": 25, "dare": 25, "total": 50 },
-    { "key": "friends", "name": "好友爽玩类", "truth": 25, "dare": 25, "total": 50 },
-    { "key": "crush", "name": "暧昧类", "truth": 25, "dare": 25, "total": 50 }
+    { "key": "mixed", "name": "混合类", "truth": 410, "dare": 410, "total": 820 },
+    { "key": "family", "name": "家庭类", "truth": 60, "dare": 60, "total": 120 },
+    { "key": "classmate", "name": "同学聚会类", "truth": 60, "dare": 60, "total": 120 },
+    { "key": "friends", "name": "好友爽玩类", "truth": 60, "dare": 60, "total": 120 },
+    { "key": "crush", "name": "暧昧类", "truth": 60, "dare": 60, "total": 120 },
+    { "key": "icebreaker", "name": "破冰新人类", "truth": 60, "dare": 60, "total": 120 },
+    { "key": "workplace", "name": "职场同事类", "truth": 60, "dare": 60, "total": 120 },
+    { "key": "couple", "name": "情侣类", "truth": 25, "dare": 25, "total": 50 },
+    { "key": "holiday", "name": "节日聚会类", "truth": 25, "dare": 25, "total": 50 }
   ],
   "counts": {
-    "truth": { "kind": "truth", "kindName": "真心话", "total": 25, "remaining": 24 },
-    "dare": { "kind": "dare", "kindName": "大冒险", "total": 25, "remaining": 25 }
+    "truth": { "kind": "truth", "kindName": "真心话", "total": 60, "remaining": 59 },
+    "dare": { "kind": "dare", "kindName": "大冒险", "total": 60, "remaining": 60 }
   },
   "current": { "id": "q5", "kind": "dare", "kindName": "大冒险", "category": "family", "categoryName": "家庭类", "text": "给身边的一位家人一个拥抱，并说一句感谢的话。", "custom": false, "byPlayerId": "p_9988776655" },
   "history": [{ "kind": "dare", "text": "给身边的一位家人一个拥抱，并说一句感谢的话。", "byPlayerId": "p_9988776655" }],
@@ -244,7 +248,7 @@
 | `INVALID_RANGE` | 区间参数不合法 |
 | `UNKNOWN_ACTION` | 不支持的玩法动作 |
 | `INVALID_KIND` | 真心话大冒险：题型不是 truth / dare / any |
-| `INVALID_CATEGORY` | 真心话大冒险：题库分类不是 mixed / family / classmate / friends / crush |
+| `INVALID_CATEGORY` | 真心话大冒险：题库分类不是 mixed / family / classmate / friends / crush / icebreaker / workplace |
 | `INVALID_QUESTION` | 真心话大冒险：自定义题目长度不在 2~60 字 |
 | `DUPLICATE_QUESTION` | 真心话大冒险：同类型同文本题目已存在 |
 | `INVALID_TOKEN` | 当前连接已在目标房间，但提供的 token 无效 |

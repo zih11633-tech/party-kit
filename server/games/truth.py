@@ -1,7 +1,7 @@
 """真心话大冒险玩法：纯逻辑，不依赖 WebSocket。
 
 规则：
-- 内置题库按场景分为 家庭 / 同学聚会 / 好友爽玩 / 暧昧 四类，另提供“混合类”把全部题目混在一起抽。
+- 内置题库按场景分为 家庭 / 同学聚会 / 好友爽玩 / 暧昧 / 破冰新人类 / 职场同事 / 情侣 / 节日聚会 八类，另提供“混合类”把全部题目混在一起抽。
 - 服务端持有题目牌堆（内置题库 + 房间内自定义题目），抽过的题不会重复抽到。
 - 任意玩家都可以抽卡；某类题目抽完后自动重置该类题目的使用记录并重新洗牌。
 - 自定义题目只在当前房间生效，不写回题库文件，且在任何题库分类下都能抽到。
@@ -18,12 +18,16 @@ KINDS = ("truth", "dare")
 KIND_NAMES = {"truth": "真心话", "dare": "大冒险"}
 
 # 题目所属场景分类（写入 questions.json 的 category 字段）
-CATEGORIES = ("family", "classmate", "friends", "crush")
+CATEGORIES = ("family", "classmate", "friends", "crush", "icebreaker", "workplace", "couple", "holiday")
 CATEGORY_NAMES = {
     "family": "家庭类",
     "classmate": "同学聚会类",
     "friends": "好友爽玩类",
     "crush": "暧昧类",
+    "icebreaker": "破冰新人类",
+    "workplace": "职场同事类",
+    "couple": "情侣类",
+    "holiday": "节日聚会类",
 }
 # 混合类不是一个题目标签，而是“全部分类混抽”的牌堆选项
 MIXED = "mixed"

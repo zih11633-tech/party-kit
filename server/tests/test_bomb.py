@@ -111,7 +111,8 @@ def test_optional_challenge_and_permissions(monkeypatch):
         bomb.choose_challenge(game,"b",{"kind":"truth"})
     # 联动沿用扩容后的混合题库，不修改独立分类牌堆。
     def choose_from_expanded_bank(questions):
-        assert len(questions) == 100
+        all_truth = [q for q in bomb.truth.load_questions() if q["kind"] == "truth"]
+        assert len(questions) == len(all_truth) == 410
         assert {q["category"] for q in questions} == set(bomb.truth.CATEGORIES)
         assert all(q["kind"] == "truth" for q in questions)
         return questions[0]
@@ -127,3 +128,22 @@ def test_optional_challenge_and_permissions(monkeypatch):
     assert game["challenge"]["status"]=="skipped"
     with pytest.raises(bomb.GameError):
         bomb.start_game(players,"a",{"truthDare":"true"})
+
+def test_expanded_bomb_dare_uses_all_eight_categories(monkeypatch):
+    monkeypatch.setattr(bomb.random, "randint", lambda low, high: low)
+    def choose_dare(questions):
+        assert len(questions) == 410
+        assert all(q["kind"] == "dare" for q in questions)
+        assert {q["category"] for q in questions} == set(bomb.truth.CATEGORIES)
+        return next(q for q in questions if q["category"] == "holiday")
+
+    monkeypatch.setattr(bomb.random, "choice", choose_dare)
+    game = bomb.start_game(["a", "b"], "a", {"truthDare": True})
+    assert bomb.apply_action(game, ["a", "b"], "a", "guess", {"number": 1}) == "finished"
+    bomb.choose_challenge(game, "a", {"kind": "dare"})
+    assert game["challenge"]["status"] == "drawn"
+    assert game["challenge"]["kind"] == "dare"
+    assert game["challenge"]["text"] in {
+        q["text"] for q in bomb.truth.load_questions()
+        if q["category"] == "holiday" and q["kind"] == "dare"
+    }

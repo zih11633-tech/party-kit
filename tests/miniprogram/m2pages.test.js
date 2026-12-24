@@ -98,15 +98,19 @@ function makeTruthState() {
       pack: 'family',
       packName: '家庭类',
       packs: [
-        { key: 'mixed', name: '混合类', truth: 100, dare: 100, total: 200 },
-        { key: 'family', name: '家庭类', truth: 25, dare: 25, total: 50 },
-        { key: 'classmate', name: '同学聚会类', truth: 25, dare: 25, total: 50 },
-        { key: 'friends', name: '好友爽玩类', truth: 25, dare: 25, total: 50 },
-        { key: 'crush', name: '暧昧类', truth: 25, dare: 25, total: 50 },
+        { key: 'mixed', name: '混合类', truth: 410, dare: 410, total: 820 },
+        { key: 'family', name: '家庭类', truth: 60, dare: 60, total: 120 },
+        { key: 'classmate', name: '同学聚会类', truth: 60, dare: 60, total: 120 },
+        { key: 'friends', name: '好友爽玩类', truth: 60, dare: 60, total: 120 },
+        { key: 'crush', name: '暧昧类', truth: 60, dare: 60, total: 120 },
+        { key: 'icebreaker', name: '破冰新人类', truth: 60, dare: 60, total: 120 },
+        { key: 'workplace', name: '职场同事类', truth: 60, dare: 60, total: 120 },
+        { key: 'couple', name: '情侣类', truth: 25, dare: 25, total: 50 },
+        { key: 'holiday', name: '节日聚会类', truth: 25, dare: 25, total: 50 },
       ],
       counts: {
-        truth: { kind: 'truth', kindName: '真心话', total: 25, remaining: 23 },
-        dare: { kind: 'dare', kindName: '大冒险', total: 25, remaining: 25 },
+        truth: { kind: 'truth', kindName: '真心话', total: 60, remaining: 58 },
+        dare: { kind: 'dare', kindName: '大冒险', total: 60, remaining: 60 },
       },
       current: {
         id: 'q5',
@@ -202,10 +206,11 @@ test('truth.applyState 渲染当前卡片、剩余数量与历史记录', () => 
   assert.equal(page.data.current.categoryName, '家庭类');
   assert.equal(page.data.pack, 'family');
   assert.equal(page.data.packName, '家庭类');
-  assert.equal(page.data.packs.length, 5);
-  assert.equal(page.data.packs[1].total, 50);
-  assert.equal(page.data.counts.truth.remaining, 23);
-  assert.equal(page.data.counts.dare.total, 25);
+  assert.equal(page.data.packs.length, 9);
+  assert.equal(page.data.packs[1].total, 120);
+  assert.equal(page.data.packs[8].name, '节日聚会类');
+  assert.equal(page.data.counts.truth.remaining, 58);
+  assert.equal(page.data.counts.dare.total, 60);
   assert.equal(page.data.historyView.length, 2);
   assert.equal(page.data.historyView[0].text, '唱一句你最近常听的歌。', '最新的题排在最前');
   assert.equal(page.data.historyView[0].byName, '玩家1');
@@ -491,4 +496,21 @@ test('自由发牌允许房主结束或收回身份并重新配置', () => {
   page.applyState({ phase: 'waiting' });
   assert.equal(back, 1);
   assert.equal(page.data.yourRoleName, '');
+});
+
+test('新增破冰、职场、情侣、节日题库可在大厅选择并由房主切换', () => {
+  const lobby = instantiate(lobbyDef);
+  assert.equal(lobby.data.truthPacks.length, 9);
+  for (const key of ['icebreaker', 'workplace', 'couple', 'holiday']) {
+    lobby.onSelectPack({ currentTarget: { dataset: { key } } });
+    assert.equal(lobby.data.truthCategory, key);
+  }
+  reset();
+  const page = instantiate(truthDef);
+  const state = makeTruthState();
+  state.you.isHost = true;
+  page.roomId = state.roomId;
+  page.applyState(state);
+  page.onSwitchPack({ currentTarget: { dataset: { key: 'holiday' } } });
+  assert.deepEqual(sent, [{ type: 'game.start', payload: { category: 'holiday' } }]);
 });
