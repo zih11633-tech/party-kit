@@ -19,8 +19,13 @@
 - [x] M1：数字炸弹服务端状态机
 - [x] M1：小程序大厅业务、房间页、数字炸弹页与分享邀请
 - [x] M1：后端自动化测试 18 项通过
+- [x] M1 稳定性修复（分支 `fix/m1-reconnect-stability`）：重复 join 丢座位/房主、空昵称重连、state 校验 roomId、错误提示去重、`wx:key`、输入校验、`finished` 文案
+- [x] 自动化测试 39 项通过：后端 pytest 26 项 + 小程序端 Node 测试 13 项
+- [x] 已连接 GitHub：https://github.com/zih11633-tech/party-kit
+- [ ] **当前阶段**：M1 真机 / 双设备实际联调验收（清单见 `docs/M1_ACCEPTANCE.md`）
+- [ ] M2：真心话大冒险、狼人杀身份分发与计时
 
-> 当前状态：M1 核心链路已完成（本地联调待进行），待用户注册 AppID 后继续 M2（真心话大冒险、狼人杀）。
+> 当前状态：M1 代码与稳定性修复完成、自动化测试全部通过，等待微信开发者工具与双设备实际联调验收，之后进入 M2。
 
 ## 技术栈
 
@@ -56,10 +61,21 @@ WebSocket 地址：`ws://127.0.0.1:8000/ws`。发送以下 JSON 可验证心跳�
 
 ## 运行测试
 
+后端（Python，26 项）：
+
 ```powershell
+conda activate zyj_DL_gpu
 pip install -r server/requirements-dev.txt
 python -m pytest server/tests -q
 ```
+
+小程序端逻辑（Node.js 18+，13 项，使用模拟的微信环境）：
+
+```powershell
+node --test tests/miniprogram/ws.test.js tests/miniprogram/pages.test.js
+```
+
+> Node 测试只验证 `utils/ws.js` 与页面逻辑（消息匹配、重连载荷、输入校验、状态计算），不能代替微信开发者工具与真机验证。
 
 ## 目录结构
 
@@ -74,6 +90,7 @@ party-kit/
 │   ├── tests/             # 后端烟测
 │   └── requirements*.txt
 ├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹）
+├── tests/miniprogram/     # 小程序端 Node 测试（模拟 wx 环境）
 ├── README.md
 └── .gitignore
 ```

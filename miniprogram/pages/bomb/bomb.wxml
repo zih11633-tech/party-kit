@@ -18,7 +18,7 @@
       <input
         class="input guess-input"
         type="number"
-        maxlength="3"
+        maxlength="4"
         placeholder="{{low}} - {{high}}"
         value="{{guessInput}}"
         bindinput="onGuessInput"
@@ -55,7 +55,7 @@
     <view class="history-list">
       <view
         wx:for="{{historyView}}"
-        wx:key="index"
+        wx:key="key"
         class="history-row {{item.isMe ? 'history-me' : ''}}"
       >
         <text>{{item.playerName}}</text>

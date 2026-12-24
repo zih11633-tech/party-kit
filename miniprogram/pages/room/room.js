@@ -4,6 +4,12 @@ const GAME_NAMES = {
   bomb: '数字炸弹',
 };
 
+// 服务端业务错误（带 code）已由 handleMessage 统一 toast，这里只提示连接/超时等本地错误，避免弹两次。
+function showLocalError(error, fallback) {
+  if (error && error.code) return;
+  wx.showToast({ title: (error && error.message) || fallback, icon: 'none' });
+}
+
 Page({
   data: {
     roomId: '',
@@ -48,11 +54,15 @@ Page({
       await ws.connect();
       const latest = ws.getLatestState();
       if (!latest || latest.roomId !== this.roomId) {
-        await ws.request('room.join', {
-          roomId: this.roomId,
-          token: session.token,
-          nickname: session.nickname || '',
-        });
+        await ws.request(
+          'room.join',
+          {
+            roomId: this.roomId,
+            token: session.token,
+            nickname: session.nickname || '',
+          },
+          { expectRoomId: this.roomId }
+        );
       }
       const state = ws.getLatestState();
       if (state && state.roomId === this.roomId) {
@@ -64,7 +74,7 @@ Page({
         wx.reLaunch({ url: '/pages/lobby/lobby' });
         return;
       }
-      wx.showToast({ title: error.message || '连接房间失败', icon: 'none' });
+      showLocalError(error, '连接房间失败');
     }
   },
 

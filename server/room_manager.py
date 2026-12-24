@@ -100,6 +100,17 @@ class RoomManager:
             raise RoomError("INVALID_NICKNAME", f"昵称不能超过 {NICKNAME_MAX_LENGTH} 个字")
         return cleaned
 
+    @staticmethod
+    def _clean_optional_nickname(nickname: Any) -> str | None:
+        """可选昵称：重连时允许缺省或空串（保留原昵称），非空则按普通昵称校验。"""
+        if nickname is None:
+            return None
+        if not isinstance(nickname, str):
+            raise RoomError("INVALID_NICKNAME", "昵称不能为空")
+        if not nickname.strip():
+            return None
+        return RoomManager._clean_nickname(nickname)
+
     def _bind(self, websocket: WebSocket, room_id: str, player_id: str) -> None:
         self._sessions[websocket] = (room_id, player_id)
 
@@ -204,30 +215,28 @@ class RoomManager:
         if not isinstance(room_id, str) or not room_id.strip():
             raise RoomError("INVALID_ROOM_ID", "房间号不能为空")
         room_id = room_id.strip()
-        clean_nickname = self._clean_nickname(nickname) if nickname is not None else None
+        clean_nickname = self._clean_optional_nickname(nickname)
         async with self._lock:
             self._cleanup_idle_rooms()
-            if websocket in self._sessions:
-                await self._leave_locked(websocket)
             room = self._rooms.get(room_id)
             if room is None:
                 raise RoomError("ROOM_NOT_FOUND", "房间不存在或已关闭")
 
-            # 重连：token 命中已有玩家则恢复座位
+            # 1) 重连优先：token 命中已有玩家则恢复原座位（不能先离开再查 token）
             if isinstance(token, str) and token:
                 existing = next((p for p in room.players if p.token == token), None)
                 if existing is not None:
-                    existing.websocket = websocket
-                    existing.online = True
-                    if clean_nickname:
-                        existing.nickname = clean_nickname
-                    room.updated_at = time.time()
-                    self._bind(websocket, room.room_id, existing.player_id)
-                    await self._broadcast_state(room)
+                    await self._restore_seat(websocket, room, existing, clean_nickname)
                     return
 
-            if room.phase != "waiting":
+            # 2) 新玩家加入：此时才离开当前连接原来的房间
+            if websocket in self._sessions:
+                await self._leave_locked(websocket)
+
+            if room.phase == "playing":
                 raise RoomError("ROOM_PLAYING", "房间正在游戏中，暂时无法加入")
+            if room.phase == "finished":
+                raise RoomError("ROOM_FINISHED", "本局已结束，请等待房主开始新一局")
             if len(room.players) >= MAX_PLAYERS:
                 raise RoomError("ROOM_FULL", "房间人数已满")
             if clean_nickname is None:
@@ -238,6 +247,30 @@ class RoomManager:
             room.updated_at = time.time()
             self._bind(websocket, room.room_id, player.player_id)
             await self._broadcast_state(room)
+
+    async def _restore_seat(
+        self,
+        websocket: WebSocket,
+        room: Room,
+        player: Player,
+        clean_nickname: str | None,
+    ) -> None:
+        """把 websocket 绑定到已有玩家（重连/幂等重复 join），保留 playerId 与 token。"""
+        binding = self._sessions.get(websocket)
+        if binding is not None and binding != (room.room_id, player.player_id):
+            # 同一连接原本在别的房间或别的座位：先正常离开，避免一个连接占两个座位
+            await self._leave_locked(websocket)
+        old_websocket = player.websocket
+        if old_websocket is not None and old_websocket is not websocket:
+            # 同一 token 在新连接恢复：解绑旧连接，旧连接后续消息会得到 NOT_IN_ROOM
+            self._sessions.pop(old_websocket, None)
+        player.websocket = websocket
+        player.online = True
+        if clean_nickname:
+            player.nickname = clean_nickname
+        room.updated_at = time.time()
+        self._bind(websocket, room.room_id, player.player_id)
+        await self._broadcast_state(room)
 
     async def leave_room(self, websocket: WebSocket) -> None:
         async with self._lock:

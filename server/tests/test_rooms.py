@@ -276,3 +276,199 @@ def test_join_rejected_while_playing() -> None:
         send_join(third_ws, room_id, nickname="路人")
         error = recv_error(third_ws)
         assert error["code"] == "ROOM_PLAYING"
+
+
+# ---------- M1 稳定性回归测试（fix/m1-reconnect-stability） ----------
+
+
+def send_join_raw(ws, room_id: str, payload_extra: dict | None = None) -> None:
+    payload: dict = {"roomId": room_id}
+    if payload_extra:
+        payload.update(payload_extra)
+    ws.send_json({"type": "room.join", "seq": 50, "payload": payload})
+
+
+def test_repeat_token_join_same_connection_keeps_seat() -> None:
+    """同一连接重复带 token join：不丢座位、不产生重复玩家、playerId 不变。"""
+    with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
+        "/ws"
+    ) as guest_ws:
+        host_state = create_room(host_ws)
+        room_id = host_state["roomId"]
+        send_join(guest_ws, room_id, nickname="小明")
+        recv_state(host_ws)
+        guest_state = recv_state(guest_ws)
+        guest_id = guest_state["you"]["playerId"]
+        token = guest_state["you"]["token"]
+
+        # 同一连接再次用 token 加入
+        send_join(guest_ws, room_id, nickname="", token=token)
+        host_state = recv_state(host_ws)
+        rejoined = recv_state(guest_ws)
+
+    assert rejoined["you"]["playerId"] == guest_id
+    assert rejoined["you"]["token"] == token
+    assert rejoined["you"]["isHost"] is False
+    assert rejoined["hostId"] == host_state["hostId"]
+    assert len(host_state["players"]) == 2
+    assert [p["playerId"] for p in host_state["players"]].count(guest_id) == 1
+    assert host_state["players"][1]["nickname"] == "小明"
+
+
+def test_host_repeat_join_keeps_host_identity() -> None:
+    """房主重复带 token join：仍是房主、仍是同一 playerId。"""
+    with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
+        "/ws"
+    ) as guest_ws:
+        host_state = create_room(host_ws, nickname="房主")
+        room_id = host_state["roomId"]
+        host_id = host_state["you"]["playerId"]
+        host_token = host_state["you"]["token"]
+        send_join(guest_ws, room_id, nickname="小明")
+        recv_state(host_ws)
+        recv_state(guest_ws)
+
+        send_join(host_ws, room_id, nickname="房主", token=host_token)
+        host_state = recv_state(host_ws)
+        guest_state = recv_state(guest_ws)
+
+    assert host_state["you"]["playerId"] == host_id
+    assert host_state["you"]["isHost"] is True
+    assert host_state["hostId"] == host_id
+    assert guest_state["hostId"] == host_id
+    assert len(host_state["players"]) == 2
+    assert host_state["players"][0]["isHost"] is True
+
+
+def test_repeat_join_during_playing_restores_seat(monkeypatch) -> None:
+    """游戏进行中重复带 token join：正常恢复座位，局面不被破坏。"""
+    monkeypatch.setattr(bomb.random, "randint", lambda low, high: 50)
+
+    with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
+        "/ws"
+    ) as guest_ws:
+        room_id, host_state, guest_state = start_two_player_game(host_ws, guest_ws)
+        guest_id = guest_state["you"]["playerId"]
+        token = guest_state["you"]["token"]
+        current_id = host_state["game"]["currentPlayerId"]
+
+        send_join(guest_ws, room_id, nickname="", token=token)
+        host_state = recv_state(host_ws)
+        rejoined = recv_state(guest_ws)
+
+    assert rejoined["you"]["playerId"] == guest_id
+    assert rejoined["phase"] == "playing"
+    assert rejoined["game"]["currentPlayerId"] == current_id
+    assert len(rejoined["players"]) == 2
+    assert rejoined["players"][1]["online"] is True
+
+
+def test_reconnect_with_empty_nickname_keeps_original() -> None:
+    """重连传空字符串昵称：保留原昵称而不是报 INVALID_NICKNAME。"""
+    with client.websocket_connect("/ws") as host_ws:
+        host_state = create_room(host_ws)
+        room_id = host_state["roomId"]
+        with client.websocket_connect("/ws") as guest_ws:
+            send_join(guest_ws, room_id, nickname="小明")
+            recv_state(host_ws)
+            guest_state = recv_state(guest_ws)
+            token = guest_state["you"]["token"]
+            guest_id = guest_state["you"]["playerId"]
+
+        recv_state(host_ws)  # 掉线广播
+        with client.websocket_connect("/ws") as guest_ws2:
+            send_join_raw(guest_ws2, room_id, {"token": token, "nickname": ""})
+            host_state = recv_state(host_ws)
+            rejoined = recv_state(guest_ws2)
+
+    assert rejoined["you"]["playerId"] == guest_id
+    assert rejoined["players"][1]["nickname"] == "小明"
+    assert rejoined["players"][1]["online"] is True
+    assert host_state["players"][1]["nickname"] == "小明"
+
+
+def test_reconnect_without_nickname_field_keeps_original() -> None:
+    """重连不传 nickname（None）：保留原昵称。"""
+    with client.websocket_connect("/ws") as host_ws:
+        host_state = create_room(host_ws)
+        room_id = host_state["roomId"]
+        with client.websocket_connect("/ws") as guest_ws:
+            send_join(guest_ws, room_id, nickname="小明")
+            recv_state(host_ws)
+            guest_state = recv_state(guest_ws)
+            token = guest_state["you"]["token"]
+
+        recv_state(host_ws)
+        with client.websocket_connect("/ws") as guest_ws2:
+            send_join_raw(guest_ws2, room_id, {"token": token})
+            recv_state(host_ws)
+            rejoined = recv_state(guest_ws2)
+
+    assert rejoined["players"][1]["nickname"] == "小明"
+
+
+def test_new_player_join_still_requires_nickname() -> None:
+    """普通新玩家加入仍严格校验昵称（空串 / 缺省都不行）。"""
+    with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
+        "/ws"
+    ) as guest_ws:
+        host_state = create_room(host_ws)
+        room_id = host_state["roomId"]
+
+        send_join_raw(guest_ws, room_id, {"nickname": ""})
+        error = recv_error(guest_ws)
+        assert error["code"] == "INVALID_NICKNAME"
+
+        send_join_raw(guest_ws, room_id, {})
+        error = recv_error(guest_ws)
+        assert error["code"] == "INVALID_NICKNAME"
+
+
+def test_second_connection_with_same_token_takes_over_seat() -> None:
+    """不同连接用同一 token 恢复：不产生重复玩家，旧连接被解绑。"""
+    with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
+        "/ws"
+    ) as guest_ws:
+        host_state = create_room(host_ws)
+        room_id = host_state["roomId"]
+        send_join(guest_ws, room_id, nickname="小明")
+        recv_state(host_ws)
+        guest_state = recv_state(guest_ws)
+        token = guest_state["you"]["token"]
+        guest_id = guest_state["you"]["playerId"]
+
+        with client.websocket_connect("/ws") as guest_ws2:
+            send_join_raw(guest_ws2, room_id, {"token": token, "nickname": "小明"})
+            host_state = recv_state(host_ws)
+            rejoined = recv_state(guest_ws2)
+
+            assert rejoined["you"]["playerId"] == guest_id
+            assert len(host_state["players"]) == 2
+            assert host_state["players"][1]["online"] is True
+
+            # 旧连接已解绑：再操作应得到 NOT_IN_ROOM
+            guest_ws.send_json(
+                {"type": "player.ready", "seq": 60, "payload": {"ready": True}}
+            )
+            error = recv_error(guest_ws)
+            assert error["code"] == "NOT_IN_ROOM"
+
+
+def test_join_finished_room_has_distinct_error(monkeypatch) -> None:
+    """finished 阶段新玩家加入：报 ROOM_FINISHED，与进行中的 ROOM_PLAYING 区分。"""
+    monkeypatch.setattr(bomb.random, "randint", lambda low, high: 50)
+
+    with client.websocket_connect("/ws") as host_ws, client.websocket_connect(
+        "/ws"
+    ) as guest_ws, client.websocket_connect("/ws") as third_ws:
+        room_id, _, _ = start_two_player_game(host_ws, guest_ws)
+        host_ws.send_json(
+            {"type": "game.action", "seq": 70, "payload": {"action": "guess", "number": 50}}
+        )
+        recv_state(host_ws)
+        recv_state(guest_ws)
+
+        send_join(third_ws, room_id, nickname="路人")
+        error = recv_error(third_ws)
+        assert error["code"] == "ROOM_FINISHED"
+        assert "已结束" in error["message"]

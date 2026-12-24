@@ -1,0 +1,299 @@
+// 小程序页面逻辑测试（Node 18+，用假的 Page / wx / getApp 模拟微信环境）。
+// 运行：node --test tests/miniprogram/pages.test.js
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const toasts = [];
+const navigations = [];
+const storage = {};
+
+global.wx = {
+  showToast(options) {
+    toasts.push(options.title);
+  },
+  getStorageSync(key) {
+    return storage[key];
+  },
+  setStorageSync(key, value) {
+    storage[key] = value;
+  },
+  removeStorageSync(key) {
+    delete storage[key];
+  },
+  connectSocket() {
+    throw new Error('测试中不应真正建立连接');
+  },
+  navigateTo(options) {
+    navigations.push(options.url);
+  },
+  redirectTo() {},
+  reLaunch() {},
+  navigateBack() {},
+  setClipboardData() {},
+  showModal() {},
+};
+
+const appStub = {
+  globalData: { nickname: '', session: null },
+  clearSession() {
+    this.globalData.session = null;
+  },
+};
+global.getApp = () => appStub;
+
+let capturedPage = null;
+global.Page = (definition) => {
+  capturedPage = definition;
+};
+
+const ws = require('../../miniprogram/utils/ws');
+
+require('../../miniprogram/pages/bomb/bomb.js');
+const bombDef = capturedPage;
+
+require('../../miniprogram/pages/room/room.js');
+const roomDef = capturedPage;
+
+function instantiate(definition) {
+  const page = Object.create(definition);
+  page.data = JSON.parse(JSON.stringify(definition.data));
+  page.setData = function setData(patch) {
+    Object.assign(this.data, patch);
+  };
+  return page;
+}
+
+function reset() {
+  toasts.length = 0;
+  navigations.length = 0;
+}
+
+function makeState(overrides) {
+  return Object.assign(
+    {
+      roomId: '123456',
+      gameType: 'bomb',
+      phase: 'waiting',
+      hostId: 'p_host',
+      players: [
+        { playerId: 'p_host', nickname: '房主', ready: true, online: true, isHost: true },
+        { playerId: 'p_guest', nickname: '小明', ready: false, online: true, isHost: false },
+      ],
+      game: null,
+      you: { playerId: 'p_guest', isHost: false, token: 'tok' },
+    },
+    overrides || {}
+  );
+}
+
+test('bomb.onGuessInput 保留原始输入（不吞掉小数点和负号）', () => {
+  const page = instantiate(bombDef);
+  page.onGuessInput({ detail: { value: '1.5' } });
+  assert.equal(page.data.guessInput, '1.5');
+  page.onGuessInput({ detail: { value: '-3' } });
+  assert.equal(page.data.guessInput, '-3');
+  page.onGuessInput({ detail: { value: '123456' } });
+  assert.equal(page.data.guessInput, '1234');
+});
+
+test('bomb.onGuessTap 提交小数时报“请输入一个整数”且不发送请求', () => {
+  reset();
+  const page = instantiate(bombDef);
+  page.data.isMyTurn = true;
+  page.data.low = 1;
+  page.data.high = 100;
+  page.data.guessInput = '1.5';
+
+  let sentCount = 0;
+  const originalSend = ws.send;
+  ws.send = () => {
+    sentCount += 1;
+    return Promise.resolve();
+  };
+  try {
+    page.onGuessTap();
+  } finally {
+    ws.send = originalSend;
+  }
+
+  assert.deepEqual(toasts, ['请输入一个整数']);
+  assert.equal(sentCount, 0);
+  assert.equal(page.data.sending, false);
+});
+
+test('bomb.onGuessTap 提交合法整数时发送 game.action 并清空输入', () => {
+  reset();
+  const page = instantiate(bombDef);
+  page.data.isMyTurn = true;
+  page.data.low = 1;
+  page.data.high = 100;
+  page.data.guessInput = '50';
+
+  const calls = [];
+  const originalSend = ws.send;
+  ws.send = (type, payload) => {
+    calls.push({ type, payload });
+    return Promise.resolve();
+  };
+  try {
+    page.onGuessTap();
+  } finally {
+    ws.send = originalSend;
+  }
+
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], { type: 'game.action', payload: { action: 'guess', number: 50 } });
+  assert.equal(page.data.guessInput, '');
+  assert.equal(page.data.sending, true);
+  assert.deepEqual(toasts, []);
+});
+
+test('bomb.applyState 为猜测记录生成稳定唯一的 key', () => {
+  const page = instantiate(bombDef);
+  const state = makeState({
+    phase: 'playing',
+    game: {
+      low: 26,
+      high: 100,
+      bomb: null,
+      currentPlayerId: 'p_guest',
+      turnCount: 2,
+      lastGuess: { playerId: 'p_guest', number: 75, result: 'safe' },
+      loserId: null,
+      winnerIds: [],
+      history: [
+        { playerId: 'p_host', number: 25 },
+        { playerId: 'p_guest', number: 75 },
+      ],
+    },
+  });
+
+  page.applyState(state);
+
+  const keys = page.data.historyView.map((item) => item.key);
+  assert.equal(keys.length, 2);
+  assert.equal(new Set(keys).size, 2);
+  assert.equal(page.data.historyView[0].playerName, '房主');
+  assert.equal(page.data.historyView[1].isMe, true);
+  assert.equal(page.data.isMyTurn, true);
+  assert.equal(page.data.low, 26);
+});
+
+test('bomb.handleMessage 收到 error 时提示一次并复位 sending', () => {
+  reset();
+  const page = instantiate(bombDef);
+  page.data.sending = true;
+  page.handleMessage({
+    type: 'error',
+    seq: 3,
+    payload: { code: 'OUT_OF_RANGE', message: '请输入 1 到 100 之间的数字' },
+  });
+  assert.deepEqual(toasts, ['请输入 1 到 100 之间的数字']);
+  assert.equal(page.data.sending, false);
+});
+
+test('room.applyState 正确计算 canStart（房主 + 全员准备）', () => {
+  const hostPage = instantiate(roomDef);
+  hostPage.roomId = '123456';
+  hostPage.lastPhase = '';
+  hostPage.applyState(
+    makeState({ you: { playerId: 'p_host', isHost: true, token: 'tok-host' } })
+  );
+  assert.equal(hostPage.data.canStart, false, '客人未准备时不能开始');
+
+  hostPage.applyState(
+    makeState({
+      you: { playerId: 'p_host', isHost: true, token: 'tok-host' },
+      players: [
+        { playerId: 'p_host', nickname: '房主', ready: true, online: true, isHost: true },
+        { playerId: 'p_guest', nickname: '小明', ready: true, online: true, isHost: false },
+      ],
+    })
+  );
+  assert.equal(hostPage.data.canStart, true);
+
+  const guestPage = instantiate(roomDef);
+  guestPage.roomId = '123456';
+  guestPage.lastPhase = '';
+  guestPage.applyState(
+    makeState({
+      players: [
+        { playerId: 'p_host', nickname: '房主', ready: true, online: true, isHost: true },
+        { playerId: 'p_guest', nickname: '小明', ready: true, online: true, isHost: false },
+      ],
+    })
+  );
+  assert.equal(guestPage.data.canStart, false, '非房主不能开始');
+  assert.equal(guestPage.data.myReady, true);
+});
+
+test('room.onShow 重连请求携带 expectRoomId，服务端业务错误不重复 toast', async () => {
+  reset();
+  appStub.globalData.session = {
+    roomId: '123456',
+    playerId: 'p_guest',
+    token: 'tok',
+    nickname: '小明',
+  };
+  const page = instantiate(roomDef);
+  page.roomId = '123456';
+  page.lastPhase = '';
+  page.navigating = false;
+
+  const captured = [];
+  const original = {
+    onMessage: ws.onMessage,
+    connect: ws.connect,
+    getLatestState: ws.getLatestState,
+    request: ws.request,
+  };
+  ws.onMessage = () => () => {};
+  ws.connect = async () => {};
+  ws.getLatestState = () => null;
+  ws.request = async (...args) => {
+    captured.push(args);
+    const error = new Error('房间人数已满');
+    error.code = 'ROOM_FULL';
+    throw error;
+  };
+
+  try {
+    await page.onShow();
+  } finally {
+    ws.onMessage = original.onMessage;
+    ws.connect = original.connect;
+    ws.getLatestState = original.getLatestState;
+    ws.request = original.request;
+  }
+
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0][0], 'room.join');
+  assert.equal(captured[0][2].expectRoomId, '123456');
+  // 业务错误已由 handleMessage 负责提示，这里不应再弹一次
+  assert.deepEqual(toasts, []);
+});
+
+test('room.onToggleReady 房主不发送、客人发送 player.ready', () => {
+  reset();
+  const calls = [];
+  const originalSend = ws.send;
+  ws.send = (type, payload) => {
+    calls.push({ type, payload });
+    return Promise.resolve();
+  };
+  try {
+    const hostPage = instantiate(roomDef);
+    hostPage.data.isHost = true;
+    hostPage.onToggleReady();
+    assert.equal(calls.length, 0);
+
+    const guestPage = instantiate(roomDef);
+    guestPage.data.isHost = false;
+    guestPage.data.myReady = false;
+    guestPage.onToggleReady();
+    assert.deepEqual(calls, [{ type: 'player.ready', payload: { ready: true } }]);
+  } finally {
+    ws.send = originalSend;
+  }
+});
