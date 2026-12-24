@@ -2,7 +2,7 @@
 
 > 本文档是项目的**唯一事实来源**，用于交接给执行开发的大模型。所有已对齐的决策以本文为准；如需变更，在文末「变更日志」中记录。
 >
-> 更新日期：2026-12-24　｜　当前阶段：M1（房间与数字炸弹已实现，待本地联调；AppID 注册待用户执行）
+> 更新日期：2026-12-24　｜　当前阶段：M1 稳定性修复完成（39 项自动化测试通过），待微信开发者工具与双设备实际联调验收；M2 冻结中
 
 ---
 
@@ -326,3 +326,5 @@ waiting → playing → finished
 - 2026-12-24：补齐原生小程序最小骨架（`app.js`、`app.json`、`app.wxss`、大厅占位页与 `project.config.json`）及 `docs/WS_PROTOCOL.md`；更新 README，明确 M0 尚待本机 Python 3.10.21 验证、真实 AppID 和 Git 初始化。
 - 2026-12-24：归档 starter v2 替换旧版文件；在 `zyj_DL_gpu` 环境复跑 4 项测试通过；M0 本机验证与 Git 初始化已完成，待用户注册 AppID 后进入 M1。
 - 2026-12-24：完成 M1：新增 `server/games/bomb.py`（数字炸弹状态机）、`server/room_manager.py`（房间/成员/重连/广播）、`server/tests/test_rooms.py` 与 `test_bomb.py`，后端共 18 项测试通过；小程序新增 `utils/config.js`、`utils/ws.js`、大厅业务、房间页、数字炸弹页与分享邀请；`docs/WS_PROTOCOL.md` 更新为 M1 协议。
+- 2026-12-24：M1 稳定性修复（分支 `fix/m1-reconnect-stability`）：`room.join` 改为 token 优先恢复座位（修复同一连接重复 join 丢座位/房主、同 token 新连接接管旧连接），重连允许空/缺省昵称并保留原昵称；`finished` 阶段新玩家加入改报 `ROOM_FINISHED`；`ws.js` 的 `request` 支持 `expectRoomId` 过滤其他房间 state；页面错误提示去重；`bomb.wxml` 改 `wx:key="key"`；猜数输入保留原始值、提交时校验整数；新增后端回归测试 8 项与小程序端 Node 测试 13 项（`tests/miniprogram/`），合计 39 项通过；新增 `docs/M1_ACCEPTANCE.md` 联调验收清单。
+- 2026-12-24：项目推送至 GitHub `zih11633-tech/party-kit`（SSH over 443，因本机直连 github.com:443 被阻断）。

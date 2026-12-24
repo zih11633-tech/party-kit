@@ -28,7 +28,7 @@
 |---|---|---|
 | `room.create` | `{ "nickname": "小明", "gameType": "bomb" }` | 建房；房主自动准备 |
 | `room.join` | `{ "roomId": "482913", "nickname": "小红" }` | 加入房间（仅 `waiting` 阶段可加入） |
-| `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位，可同时带 `nickname` 更新昵称 |
+| `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位；`nickname` 可省略或传空串（保留原昵称），传非空则更新昵称 |
 | `room.leave` | `{}` | 主动离开房间；房主离开时自动转移房主，房间无人则关闭 |
 | `player.ready` | `{ "ready": true }` | 非房主设置准备状态（仅 `waiting` 阶段） |
 | `game.start` | `{}` 或 `{ "low": 1, "high": 100 }` | 房主开始游戏；`waiting` 或 `finished` 阶段均可调用（即“再来一局”） |
@@ -118,6 +118,7 @@
 | `ROOM_NOT_FOUND` | 房间不存在或已关闭 |
 | `ROOM_FULL` | 房间人数已满（8 人） |
 | `ROOM_PLAYING` | 游戏进行中，不能加入 / 修改准备状态 |
+| `ROOM_FINISHED` | 本局已结束，新玩家需等房主开始新一局后再加入 |
 | `NOT_IN_ROOM` | 尚未加入任何房间 |
 | `NOT_HOST` | 仅房主可执行 |
 | `HOST_ALWAYS_READY` | 房主无需设置准备状态 |
@@ -135,8 +136,23 @@
 ## 断线重连
 
 1. 连接断开后服务端保留玩家座位，并将该玩家标记为 `online: false` 广播给房间成员。
-2. 客户端重新连接后发送 `room.join { roomId, token, nickname }`；服务端校验 `token` 命中后恢复座位并广播 `online: true`。
+2. 客户端重新连接后发送 `room.join { roomId, token, nickname? }`；服务端校验 `token` 命中后恢复座位并广播 `online: true`。
 3. 客户端把 `roomId + token + nickname` 存在本地（`party_session`），断线自动重连成功后会自动发送上述消息。
+
+### `room.join` 处理顺序（服务端权威）
+
+1. 先按 `roomId` 查房间，房间不存在直接返回 `ROOM_NOT_FOUND`（不会影响当前连接已有座位）。
+2. **token 优先**：带 `token` 且命中房间内某玩家 → 恢复该玩家座位（保留原 `playerId`、`token`、房主身份与昵称），**不会先移除旧座位**。
+   - 同一连接重复带 token join 是幂等的：座位、房主身份、游戏局面都不变。
+   - 新连接用同一 token 恢复时，旧连接被解绑（旧连接后续消息返回 `NOT_IN_ROOM`），不会产生重复玩家。
+   - 重连可发生在任意阶段（`waiting` / `playing` / `finished`）。
+3. 只有 token 未命中（或未带 token）时，才把当前连接视为新玩家：先离开原房间，再按 `waiting` 阶段规则加入；昵称此时严格校验，空昵称返回 `INVALID_NICKNAME`。
+4. 新玩家在 `playing` 阶段加入返回 `ROOM_PLAYING`，在 `finished` 阶段加入返回 `ROOM_FINISHED`。
+
+### 客户端请求匹配（`utils/ws.js`）
+
+- `request(type, payload, { timeout, expectRoomId })`：`expectRoomId` 非空时，只有 `payload.roomId` 相同的 `state` 才会被当作本次请求的结果；`room.create` 不需要传。
+- `error` 只按 `seq` 匹配到对应请求；页面通过 `onMessage` 统一 toast 服务端业务错误，请求 `catch` 里只提示连接/超时等本地错误，避免重复弹窗。
 
 ## 后续计划（M2）
 

@@ -5,6 +5,12 @@ function findName(players, playerId) {
   return player ? player.nickname : '';
 }
 
+// 服务端业务错误已由 handleMessage 统一 toast，这里只提示连接/超时等本地错误，避免弹两次。
+function showLocalError(error, fallback) {
+  if (error && error.code) return;
+  wx.showToast({ title: (error && error.message) || fallback, icon: 'none' });
+}
+
 Page({
   data: {
     low: 1,
@@ -34,8 +40,39 @@ Page({
     const latest = ws.getLatestState();
     if (latest && latest.roomId === this.roomId) {
       this.applyState(latest);
-    } else {
+      return;
+    }
+    // 页面被刷新或直接打开时没有内存态：用本地 token 重新加入一次恢复房间
+    this.rejoinRoom();
+  },
+
+  async rejoinRoom() {
+    const app = getApp();
+    const session = app && app.globalData && app.globalData.session;
+    if (!session || session.roomId !== this.roomId || !session.token) {
       wx.showToast({ title: '房间信息已失效，请返回房间', icon: 'none' });
+      return;
+    }
+    try {
+      await ws.connect();
+      await ws.request(
+        'room.join',
+        {
+          roomId: this.roomId,
+          token: session.token,
+          nickname: session.nickname || '',
+        },
+        { expectRoomId: this.roomId }
+      );
+      const state = ws.getLatestState();
+      if (state && state.roomId === this.roomId) this.applyState(state);
+    } catch (error) {
+      if (error.code === 'ROOM_NOT_FOUND' || error.code === 'NOT_IN_ROOM') {
+        app.clearSession();
+        wx.reLaunch({ url: '/pages/lobby/lobby' });
+        return;
+      }
+      showLocalError(error, '恢复房间失败，请返回房间');
     }
   },
 
@@ -71,7 +108,8 @@ Page({
     const players = state.players || [];
     const currentPlayerId = game.currentPlayerId || '';
     const history = game.history || [];
-    const historyView = history.map((item) => ({
+    const historyView = history.map((item, index) => ({
+      key: `${index}-${item.playerId}-${item.number}`,
       playerName: findName(players, item.playerId) || '玩家',
       number: item.number,
       isMe: item.playerId === myPlayerId,
@@ -107,14 +145,16 @@ Page({
   },
 
   onGuessInput(e) {
-    this.setData({ guessInput: e.detail.value.replace(/\D/g, '').slice(0, 3) });
+    // 保留用户原始输入（含小数、负号），合法性在提交时校验，避免静默改写数字
+    const raw = String((e && e.detail && e.detail.value) || '');
+    this.setData({ guessInput: raw.slice(0, 4) });
   },
 
   onGuessTap() {
     if (!this.data.isMyTurn || this.data.sending) return;
     const raw = (this.data.guessInput || '').trim();
     const number = Number(raw);
-    if (!raw || !Number.isInteger(number)) {
+    if (!raw || !Number.isFinite(number) || !Number.isInteger(number)) {
       wx.showToast({ title: '请输入一个整数', icon: 'none' });
       return;
     }
@@ -128,13 +168,13 @@ Page({
     this.setData({ sending: true, guessInput: '' });
     ws.send('game.action', { action: 'guess', number }).catch((error) => {
       this.setData({ sending: false });
-      wx.showToast({ title: error.message || '提交失败', icon: 'none' });
+      showLocalError(error, '提交失败');
     });
   },
 
   onRestartTap() {
     ws.send('game.start', {}).catch((error) => {
-      wx.showToast({ title: error.message || '操作失败', icon: 'none' });
+      showLocalError(error, '操作失败');
     });
   },
 

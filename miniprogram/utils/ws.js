@@ -68,11 +68,9 @@ function scheduleReconnect() {
 function rejoinSavedRoom() {
   const session = wx.getStorageSync('party_session');
   if (!session || !session.roomId || !session.token) return;
-  send('room.join', {
-    roomId: session.roomId,
-    token: session.token,
-    nickname: session.nickname || '',
-  }).catch(() => {});
+  const payload = { roomId: session.roomId, token: session.token };
+  if (session.nickname) payload.nickname = session.nickname;
+  send('room.join', payload).catch(() => {});
 }
 
 function connect(url) {
@@ -153,7 +151,12 @@ function send(type, payload) {
 }
 
 // 发送一条消息并等待下一条 state（或对应 seq 的 error）。
-function request(type, payload, timeout = 6000) {
+// options: 数字（超时毫秒，兼容旧调用）或 { timeout, expectRoomId }
+//   expectRoomId：只接受该房间的 state，避免把别处广播误认成本次请求结果（建房无需传）
+function request(type, payload, options) {
+  const opts = typeof options === 'number' ? { timeout: options } : options || {};
+  const timeout = opts.timeout || 6000;
+  const expectRoomId = opts.expectRoomId || null;
   const mySeq = nextSeq();
   return new Promise((resolve, reject) => {
     let done = false;
@@ -165,9 +168,11 @@ function request(type, payload, timeout = 6000) {
     const onMessage = (message) => {
       if (done) return;
       if (message.type === 'state') {
+        const state = message.payload;
+        if (expectRoomId && (!state || state.roomId !== expectRoomId)) return;
         done = true;
         cleanup();
-        resolve(message.payload);
+        resolve(state);
       } else if (message.type === 'error' && message.seq === mySeq) {
         done = true;
         cleanup();
