@@ -40,7 +40,7 @@ def test_websocket_heartbeat_acknowledges_sequence() -> None:
 
 def test_websocket_rejects_unknown_message_type() -> None:
     with client.websocket_connect("/ws") as websocket:
-        websocket.send_json({"type": "room.create", "seq": 8, "payload": {}})
+        websocket.send_json({"type": "unknown.type", "seq": 8, "payload": {}})
         response = websocket.receive_json()
 
     assert response["type"] == "error"

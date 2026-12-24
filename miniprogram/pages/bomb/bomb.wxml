@@ -1,0 +1,70 @@
+<view class="page">
+  <view class="panel range-panel">
+    <view class="range-title">炸弹藏在</view>
+    <view class="range">
+      <text class="range-num">{{low}}</text>
+      <text class="range-sep">~</text>
+      <text class="range-num">{{high}}</text>
+    </view>
+    <view class="turn" wx:if="{{phase === 'playing'}}">
+      <text wx:if="{{isMyTurn}}" class="turn-me">轮到你了，输入一个数字</text>
+      <text wx:else>等待 {{currentPlayerName}} 猜数…</text>
+    </view>
+  </view>
+
+  <view class="panel" wx:if="{{phase === 'playing'}}">
+    <view class="field-label">你的猜测</view>
+    <view class="guess-row">
+      <input
+        class="input guess-input"
+        type="number"
+        maxlength="3"
+        placeholder="{{low}} - {{high}}"
+        value="{{guessInput}}"
+        bindinput="onGuessInput"
+        disabled="{{!isMyTurn}}"
+      />
+      <button
+        class="btn btn-primary guess-btn"
+        disabled="{{!isMyTurn || sending}}"
+        bindtap="onGuessTap"
+      >
+        猜
+      </button>
+    </view>
+    <view class="last-guess" wx:if="{{lastGuessText}}">{{lastGuessText}}</view>
+  </view>
+
+  <view class="panel result-panel" wx:if="{{phase === 'finished'}}">
+    <view class="result-title">炸弹爆炸！</view>
+    <view class="result-bomb">炸弹数字：{{bombNumber}}</view>
+    <view class="result-line">猜中者：{{loserName}}</view>
+    <view class="result-line">获胜者：{{winnerNames}}</view>
+    <button
+      wx:if="{{isHost}}"
+      class="btn btn-primary result-btn"
+      bindtap="onRestartTap"
+    >
+      再来一局
+    </button>
+    <view wx:else class="result-wait">等待房主开始新一局…</view>
+  </view>
+
+  <view class="panel" wx:if="{{historyView.length > 0}}">
+    <view class="field-label">猜测记录</view>
+    <view class="history-list">
+      <view
+        wx:for="{{historyView}}"
+        wx:key="index"
+        class="history-row {{item.isMe ? 'history-me' : ''}}"
+      >
+        <text>{{item.playerName}}</text>
+        <text class="history-num">{{item.number}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="actions">
+    <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
+  </view>
+</view>

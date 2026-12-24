@@ -1,4 +1,4 @@
-"""FastAPI 入口：M0 健康检查与 WebSocket 协议连通性。"""
+"""FastAPI 入口：REST 健康检查与 WebSocket 消息分发。"""
 
 from __future__ import annotations
 
@@ -8,17 +8,21 @@ from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from .ws_manager import manager
+from .games import bomb
+from .room_manager import RoomError, RoomManager
+from .ws_manager import manager as connections
 
 
 APP_NAME = "party-kit-api"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 
 app = FastAPI(
     title="Party Kit API",
     description="线下聚会辅助工具后端服务",
     version=APP_VERSION,
 )
+
+rooms = RoomManager()
 
 
 def now_ms() -> int:
@@ -45,10 +49,40 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+async def _dispatch(
+    websocket: WebSocket,
+    message_type: str,
+    payload: dict[str, Any],
+) -> bool:
+    """把业务消息分发给 RoomManager；返回 False 表示消息类型不受支持。"""
+    if message_type == "room.create":
+        await rooms.create_room(
+            websocket, payload.get("nickname"), payload.get("gameType", "bomb")
+        )
+    elif message_type == "room.join":
+        await rooms.join_room(
+            websocket,
+            payload.get("roomId"),
+            payload.get("nickname"),
+            payload.get("token"),
+        )
+    elif message_type == "room.leave":
+        await rooms.leave_room(websocket)
+    elif message_type == "player.ready":
+        await rooms.set_ready(websocket, payload.get("ready"))
+    elif message_type == "game.start":
+        await rooms.start_game(websocket, payload)
+    elif message_type == "game.action":
+        await rooms.game_action(websocket, payload.get("action"), payload)
+    else:
+        return False
+    return True
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
-    """M0 WebSocket 入口：验证 JSON 信封并响应 heartbeat。"""
-    await manager.connect(websocket)
+    """WebSocket 入口：校验 JSON 信封，处理心跳与房间/玩法消息。"""
+    await connections.connect(websocket)
     try:
         while True:
             raw_message = await websocket.receive_text()
@@ -56,14 +90,14 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             try:
                 message = json.loads(raw_message)
             except json.JSONDecodeError:
-                await manager.send_json(
+                await connections.send_json(
                     websocket,
                     make_error("INVALID_JSON", "消息必须是合法 JSON"),
                 )
                 continue
 
             if not isinstance(message, dict):
-                await manager.send_json(
+                await connections.send_json(
                     websocket,
                     make_error("INVALID_MESSAGE", "消息顶层必须是 JSON 对象"),
                 )
@@ -74,28 +108,28 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             payload = message.get("payload", {})
 
             if not isinstance(message_type, str) or not message_type:
-                await manager.send_json(
+                await connections.send_json(
                     websocket,
                     make_error("INVALID_MESSAGE", "缺少有效的 type 字段", seq),
                 )
                 continue
 
             if seq is not None and (isinstance(seq, bool) or not isinstance(seq, int)):
-                await manager.send_json(
+                await connections.send_json(
                     websocket,
                     make_error("INVALID_MESSAGE", "seq 必须是整数", seq=None),
                 )
                 continue
 
             if not isinstance(payload, dict):
-                await manager.send_json(
+                await connections.send_json(
                     websocket,
                     make_error("INVALID_MESSAGE", "payload 必须是 JSON 对象", seq),
                 )
                 continue
 
             if message_type == "heartbeat":
-                await manager.send_json(
+                await connections.send_json(
                     websocket,
                     {
                         "type": "heartbeat.ack",
@@ -104,16 +138,33 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "ts": now_ms(),
                     },
                 )
-            else:
-                await manager.send_json(
+                continue
+
+            try:
+                handled = await _dispatch(websocket, message_type, payload)
+            except (RoomError, bomb.GameError) as exc:
+                await connections.send_json(
+                    websocket, make_error(exc.code, exc.message, seq)
+                )
+                continue
+            except Exception:
+                await connections.send_json(
+                    websocket,
+                    make_error("INTERNAL_ERROR", "服务器内部错误", seq),
+                )
+                continue
+
+            if not handled:
+                await connections.send_json(
                     websocket,
                     make_error(
                         "UNSUPPORTED_MESSAGE",
-                        f"M0 暂不支持消息类型：{message_type}",
+                        f"暂不支持消息类型：{message_type}",
                         seq,
                     ),
                 )
     except WebSocketDisconnect:
         pass
     finally:
-        await manager.disconnect(websocket)
+        await connections.disconnect(websocket)
+        await rooms.disconnect(websocket)

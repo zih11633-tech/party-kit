@@ -1,4 +1,4 @@
-# WebSocket 协议（M0 基础版）
+# WebSocket 协议（M1）
 
 连接地址：`ws://127.0.0.1:8000/ws`（开发期）。正式环境使用 `wss://`。
 
@@ -8,7 +8,7 @@
 
 ```json
 {
-  "type": "heartbeat",
+  "type": "room.create",
   "seq": 1,
   "payload": {},
   "ts": 1766563200000
@@ -18,46 +18,126 @@
 字段约定：
 
 - `type`：消息类型，必填字符串。
-- `seq`：客户端消息序号，选填整数；服务端响应时原样带回。
+- `seq`：客户端消息序号，选填整数；服务端响应错误时原样带回。
 - `payload`：业务数据对象，选填；缺省按空对象处理。
-- `ts`：客户端发送时间，毫秒时间戳。M0 服务端暂不校验该字段。
+- `ts`：客户端发送时间，毫秒时间戳。服务端暂不校验该字段。
 
-## M0 已支持消息
+## 客户端 → 服务端
 
-### 心跳
+| type | payload | 说明 |
+|---|---|---|
+| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }` | 建房；房主自动准备 |
+| `room.join` | `{ "roomId": "482913", "nickname": "小红" }` | 加入房间（仅 `waiting` 阶段可加入） |
+| `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位，可同时带 `nickname` 更新昵称 |
+| `room.leave` | `{}` | 主动离开房间；房主离开时自动转移房主，房间无人则关闭 |
+| `player.ready` | `{ "ready": true }` | 非房主设置准备状态（仅 `waiting` 阶段） |
+| `game.start` | `{}` 或 `{ "low": 1, "high": 100 }` | 房主开始游戏；`waiting` 或 `finished` 阶段均可调用（即“再来一局”） |
+| `game.action` | `{ "action": "guess", "number": 42 }` | 数字炸弹猜数 |
+| `heartbeat` | `{}` | 心跳，服务端返回 `heartbeat.ack` |
 
-客户端发送：
+### 房间号与人数
 
-```json
-{"type":"heartbeat","seq":1,"payload":{},"ts":1766563200000}
-```
+- 房间号为 6 位数字，由服务端生成。
+- 单房间最多 8 名玩家。
+- 至少 2 名玩家、且所有非房主玩家都已准备，房主才能开始游戏。
 
-服务端响应：
+## 服务端 → 客户端
 
-```json
-{"type":"heartbeat.ack","seq":1,"payload":{"ok":true},"ts":1766563200001}
-```
+### `state`：全量房间状态快照
 
-响应中的 `ts` 由服务端生成，示例值仅用于说明格式。
-
-### 错误
-
-服务端错误统一使用：
+每次房间或游戏状态变更后，服务端向房间内所有在线玩家广播 `state`。每名玩家收到的 `players`、`game` 相同，`you` 为本人视角（含本人 `token`，不会发给其他人）。
 
 ```json
 {
-  "type": "error",
-  "seq": 1,
+  "type": "state",
+  "seq": null,
   "payload": {
-    "code": "UNSUPPORTED_MESSAGE",
-    "message": "M0 暂不支持消息类型：room.create"
+    "roomId": "482913",
+    "gameType": "bomb",
+    "phase": "playing",
+    "hostId": "p_ab12cd34ef",
+    "players": [
+      { "playerId": "p_ab12cd34ef", "nickname": "小明", "ready": true, "online": true, "isHost": true },
+      { "playerId": "p_9988776655", "nickname": "小红", "ready": true, "online": true, "isHost": false }
+    ],
+    "game": {
+      "low": 26,
+      "high": 100,
+      "bomb": null,
+      "currentPlayerId": "p_9988776655",
+      "turnCount": 1,
+      "lastGuess": { "playerId": "p_ab12cd34ef", "number": 25, "result": "safe" },
+      "loserId": null,
+      "winnerIds": [],
+      "history": [{ "playerId": "p_ab12cd34ef", "number": 25 }]
+    },
+    "you": { "playerId": "p_9988776655", "isHost": false, "token": "..." }
   },
   "ts": 1766563200001
 }
 ```
 
-当前错误码：`INVALID_JSON`、`INVALID_MESSAGE`、`UNSUPPORTED_MESSAGE`。
+`phase` 取值：`waiting`（等待开始）、`playing`（游戏中）、`finished`（本局结束）。
 
-## M1 计划支持
+### `error`：错误响应
 
-`room.create`、`room.join`、`room.leave`、`player.ready`、`game.start`、`game.action`，以及服务端广播的 `state`、`room.closed`。这些消息尚未实现，不能视为当前可用功能。
+```json
+{
+  "type": "error",
+  "seq": 3,
+  "payload": { "code": "NOT_YOUR_TURN", "message": "还没轮到你猜" },
+  "ts": 1766563200001
+}
+```
+
+### `heartbeat.ack`
+
+```json
+{ "type": "heartbeat.ack", "seq": 1, "payload": { "ok": true }, "ts": 1766563200001 }
+```
+
+## 数字炸弹规则（服务端权威）
+
+- 默认范围 `[1, 100]`，房主可在 `game.start` 中传入 `low` / `high`（1–999，且 `low < high`）。
+- 开始时服务端随机生成炸弹数字；**进行中 `game.bomb` 恒为 `null`**，仅 `finished` 阶段揭示。
+- 按房间成员顺序轮流猜数，首回合为房主。
+- 猜测必须为整数且落在当前 `[low, high]` 内：
+  - 猜中炸弹：`phase` 变为 `finished`，该玩家为 `loserId`，其余玩家进入 `winnerIds`。
+  - 猜数小于炸弹：`low = number + 1`；大于炸弹：`high = number - 1`；然后轮到下一位玩家。
+- `finished` 阶段房主再次发送 `game.start` 即可开始新一局（区间重置、炸弹重新随机）。
+
+## 错误码
+
+| code | 含义 |
+|---|---|
+| `INVALID_JSON` / `INVALID_MESSAGE` | 消息不是合法 JSON 或信封字段不合法 |
+| `UNSUPPORTED_MESSAGE` | 未知消息类型 |
+| `UNSUPPORTED_GAME` | 不支持的玩法类型 |
+| `INVALID_NICKNAME` | 昵称为空或超过 12 个字 |
+| `INVALID_ROOM_ID` | 房间号为空 |
+| `ROOM_NOT_FOUND` | 房间不存在或已关闭 |
+| `ROOM_FULL` | 房间人数已满（8 人） |
+| `ROOM_PLAYING` | 游戏进行中，不能加入 / 修改准备状态 |
+| `NOT_IN_ROOM` | 尚未加入任何房间 |
+| `NOT_HOST` | 仅房主可执行 |
+| `HOST_ALWAYS_READY` | 房主无需设置准备状态 |
+| `NEED_MORE_PLAYERS` | 人数不足 2 人 |
+| `NOT_READY` | 仍有玩家未准备 |
+| `GAME_RUNNING` | 游戏已在进行中 |
+| `GAME_NOT_PLAYING` | 当前没有进行中的游戏 |
+| `NOT_YOUR_TURN` | 未轮到该玩家 |
+| `INVALID_NUMBER` | 猜测不是整数 |
+| `OUT_OF_RANGE` | 猜测超出当前区间 |
+| `INVALID_RANGE` | 区间参数不合法 |
+| `UNKNOWN_ACTION` | 不支持的玩法动作 |
+| `INTERNAL_ERROR` | 服务器内部错误 |
+
+## 断线重连
+
+1. 连接断开后服务端保留玩家座位，并将该玩家标记为 `online: false` 广播给房间成员。
+2. 客户端重新连接后发送 `room.join { roomId, token, nickname }`；服务端校验 `token` 命中后恢复座位并广播 `online: true`。
+3. 客户端把 `roomId + token + nickname` 存在本地（`party_session`），断线自动重连成功后会自动发送上述消息。
+
+## 后续计划（M2）
+
+`truth`（真心话大冒险）、`werewolf`（狼人杀发身份 + 倒计时）等玩法将复用同一套房间与 `state` 广播机制，新增玩法只需在 `server/games/` 下实现对应状态机并在 `RoomManager` 中注册。

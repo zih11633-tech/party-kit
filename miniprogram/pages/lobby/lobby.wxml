@@ -1,13 +1,58 @@
 <view class="page">
   <view class="hero">
-    <view class="title">{{projectName}}</view>
+    <view class="title">聚会工具箱</view>
     <view class="subtitle">线下聚会的轻量辅助工具</view>
   </view>
 
   <view class="panel">
-    <view class="panel-title">准备就绪</view>
-    <view class="panel-text">{{notice}}</view>
+    <view class="field-label">你的昵称</view>
+    <input
+      class="input"
+      placeholder="输入昵称，最多 12 个字"
+      maxlength="12"
+      value="{{nickname}}"
+      bindinput="onNicknameInput"
+    />
+
+    <view class="field-label section-gap">选择玩法</view>
+    <view class="game-list">
+      <view
+        wx:for="{{games}}"
+        wx:key="key"
+        class="game-card {{gameType === item.key ? 'game-card--active' : ''}} {{item.available ? '' : 'game-card--disabled'}}"
+        data-key="{{item.key}}"
+        bindtap="onSelectGame"
+      >
+        <view class="game-info">
+          <view class="game-name">{{item.name}}</view>
+          <view class="game-desc">{{item.desc}}</view>
+        </view>
+        <view wx:if="{{!item.available}}" class="game-tag">即将开放</view>
+        <view wx:elif="{{gameType === item.key}}" class="game-check">已选</view>
+      </view>
+    </view>
+
+    <button class="btn btn-primary create-btn" loading="{{loading}}" bindtap="onCreateTap">
+      创建房间
+    </button>
   </view>
 
-  <view class="footer">本项目当前处于开发阶段</view>
+  <view class="divider">或加入好友的房间</view>
+
+  <view class="panel">
+    <view class="field-label">房间号</view>
+    <view class="join-row">
+      <input
+        class="input join-input"
+        type="number"
+        placeholder="6 位房间号"
+        maxlength="6"
+        value="{{roomIdInput}}"
+        bindinput="onRoomIdInput"
+      />
+      <button class="btn btn-secondary join-btn" bindtap="onJoinTap">加入</button>
+    </view>
+  </view>
+
+  <view class="footer">线下面对面游玩 · 小程序只做发牌、抽题与计时</view>
 </view>

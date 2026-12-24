@@ -1,0 +1,53 @@
+<view class="page">
+  <view class="room-head">
+    <view class="room-label">房间号</view>
+    <view class="room-id" bindtap="onCopyRoomId">{{roomId}}</view>
+    <view class="room-tip">点击房间号复制，好友可在首页输入房间号加入</view>
+  </view>
+
+  <view class="panel">
+    <view class="panel-header">
+      <view class="panel-title">{{gameName}}</view>
+      <view class="phase-tag">
+        {{phase === 'waiting' ? '等待开始' : phase === 'playing' ? '游戏进行中' : '本局结束'}}
+      </view>
+    </view>
+    <view class="player-list">
+      <view wx:for="{{players}}" wx:key="playerId" class="player-row">
+        <view class="player-name">
+          <text>{{item.nickname}}</text>
+          <text wx:if="{{item.isHost}}" class="badge badge-host">房主</text>
+          <text wx:if="{{item.playerId === myPlayerId}}" class="badge badge-me">我</text>
+        </view>
+        <view class="player-status {{item.online ? (item.ready ? 'status-ready' : '') : 'status-offline'}}">
+          {{item.online ? (item.ready ? '已准备' : '未准备') : '离线'}}
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view class="actions">
+    <button wx:if="{{phase === 'playing'}}" class="btn btn-primary" bindtap="onBackToGame">进入游戏</button>
+    <button
+      wx:if="{{!isHost && phase === 'waiting'}}"
+      class="btn {{myReady ? 'btn-secondary' : 'btn-primary'}}"
+      bindtap="onToggleReady"
+    >
+      {{myReady ? '取消准备' : '准备'}}
+    </button>
+    <button
+      wx:if="{{isHost && phase !== 'playing'}}"
+      class="btn btn-primary"
+      disabled="{{!canStart}}"
+      bindtap="onStartTap"
+    >
+      开始游戏
+    </button>
+    <button class="btn btn-secondary" open-type="share">邀请好友</button>
+    <button class="btn btn-ghost" bindtap="onLeaveTap">离开房间</button>
+  </view>
+
+  <view class="hint" wx:if="{{isHost && phase !== 'playing' && !canStart}}">
+    至少 2 名玩家，且所有成员准备后才能开始
+  </view>
+</view>

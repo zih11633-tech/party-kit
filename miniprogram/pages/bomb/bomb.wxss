@@ -1,0 +1,115 @@
+.range-panel {
+  text-align: center;
+}
+
+.range-title {
+  color: #68717d;
+  font-size: 26rpx;
+}
+
+.range {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 24rpx 0 20rpx;
+}
+
+.range-num {
+  font-size: 72rpx;
+  font-weight: 700;
+  color: #2f6bff;
+}
+
+.range-sep {
+  margin: 0 28rpx;
+  color: #9aa1aa;
+  font-size: 40rpx;
+}
+
+.turn {
+  font-size: 28rpx;
+  color: #68717d;
+}
+
+.turn-me {
+  color: #2f6bff;
+  font-weight: 600;
+}
+
+.guess-row {
+  display: flex;
+  align-items: center;
+}
+
+.guess-input {
+  flex: 1;
+  margin-right: 16rpx;
+}
+
+.guess-btn {
+  width: 180rpx;
+}
+
+.last-guess {
+  margin-top: 20rpx;
+  color: #68717d;
+  font-size: 26rpx;
+}
+
+.result-panel {
+  text-align: center;
+}
+
+.result-title {
+  color: #e5484d;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.result-bomb {
+  margin-top: 16rpx;
+  color: #20242a;
+  font-size: 34rpx;
+  font-weight: 600;
+}
+
+.result-line {
+  margin-top: 14rpx;
+  color: #68717d;
+  font-size: 28rpx;
+}
+
+.result-btn {
+  margin-top: 32rpx;
+}
+
+.result-wait {
+  margin-top: 28rpx;
+  color: #9aa1aa;
+  font-size: 26rpx;
+}
+
+.history-list {
+  border-top: 1rpx solid #f0f2f5;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18rpx 0;
+  font-size: 28rpx;
+  border-bottom: 1rpx solid #f0f2f5;
+}
+
+.history-row:last-child {
+  border-bottom: none;
+}
+
+.history-me {
+  color: #2f6bff;
+}
+
+.history-num {
+  font-weight: 600;
+}

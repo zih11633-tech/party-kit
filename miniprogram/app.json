@@ -1,6 +1,8 @@
 {
   "pages": [
-    "pages/lobby/lobby"
+    "pages/lobby/lobby",
+    "pages/room/room",
+    "pages/bomb/bomb"
   ],
   "window": {
     "navigationBarTitleText": "聚会工具箱",

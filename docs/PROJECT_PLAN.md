@@ -2,7 +2,7 @@
 
 > 本文档是项目的**唯一事实来源**，用于交接给执行开发的大模型。所有已对齐的决策以本文为准；如需变更，在文末「变更日志」中记录。
 >
-> 更新日期：2026-12-24　｜　当前阶段：M0（工程骨架已生成；目标环境验证、Git 初始化与 AppID 注册待完成）
+> 更新日期：2026-12-24　｜　当前阶段：M1（房间与数字炸弹已实现，待本地联调；AppID 注册待用户执行）
 
 ---
 
@@ -325,3 +325,4 @@ waiting → playing → finished
 - 2026-12-24：补齐 `server/main.py`、`server/ws_manager.py`、玩法目录、空题库与自动化测试；实现 `/health` 和 WebSocket heartbeat 基础协议；当前工作环境（Python 3.13.5）4 项测试通过，待在目标 conda 环境复核。
 - 2026-12-24：补齐原生小程序最小骨架（`app.js`、`app.json`、`app.wxss`、大厅占位页与 `project.config.json`）及 `docs/WS_PROTOCOL.md`；更新 README，明确 M0 尚待本机 Python 3.10.21 验证、真实 AppID 和 Git 初始化。
 - 2026-12-24：归档 starter v2 替换旧版文件；在 `zyj_DL_gpu` 环境复跑 4 项测试通过；M0 本机验证与 Git 初始化已完成，待用户注册 AppID 后进入 M1。
+- 2026-12-24：完成 M1：新增 `server/games/bomb.py`（数字炸弹状态机）、`server/room_manager.py`（房间/成员/重连/广播）、`server/tests/test_rooms.py` 与 `test_bomb.py`，后端共 18 项测试通过；小程序新增 `utils/config.js`、`utils/ws.js`、大厅业务、房间页、数字炸弹页与分享邀请；`docs/WS_PROTOCOL.md` 更新为 M1 协议。

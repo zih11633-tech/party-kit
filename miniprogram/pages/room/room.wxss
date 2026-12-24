@@ -1,0 +1,103 @@
+.room-head {
+  padding: 8rpx 8rpx 32rpx;
+  text-align: center;
+}
+
+.room-label {
+  color: #68717d;
+  font-size: 26rpx;
+}
+
+.room-id {
+  margin-top: 12rpx;
+  color: #20242a;
+  font-size: 72rpx;
+  font-weight: 700;
+  letter-spacing: 12rpx;
+}
+
+.room-tip {
+  margin-top: 12rpx;
+  color: #9aa1aa;
+  font-size: 24rpx;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24rpx;
+}
+
+.panel-title {
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.phase-tag {
+  padding: 6rpx 18rpx;
+  color: #2f6bff;
+  font-size: 24rpx;
+  background: #eef3ff;
+  border-radius: 999rpx;
+}
+
+.player-list {
+  border-top: 1rpx solid #f0f2f5;
+}
+
+.player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid #f0f2f5;
+}
+
+.player-row:last-child {
+  border-bottom: none;
+}
+
+.player-name {
+  display: flex;
+  align-items: center;
+  font-size: 30rpx;
+}
+
+.badge {
+  margin-left: 12rpx;
+  padding: 4rpx 14rpx;
+  font-size: 22rpx;
+  border-radius: 999rpx;
+}
+
+.badge-host {
+  color: #b25e00;
+  background: #fff2df;
+}
+
+.badge-me {
+  color: #2f6bff;
+  background: #eef3ff;
+}
+
+.player-status {
+  color: #8a929c;
+  font-size: 26rpx;
+}
+
+.status-ready {
+  color: #1a9d55;
+  font-weight: 600;
+}
+
+.status-offline {
+  color: #c0c6cf;
+}
+
+.hint {
+  margin-top: 20rpx;
+  color: #9aa1aa;
+  font-size: 24rpx;
+  text-align: center;
+}

@@ -1,11 +1,5 @@
-.page {
-  box-sizing: border-box;
-  min-height: 100vh;
-  padding: 72rpx 40rpx 48rpx;
-}
-
 .hero {
-  padding: 32rpx 8rpx 56rpx;
+  padding: 16rpx 8rpx 40rpx;
 }
 
 .title {
@@ -20,27 +14,86 @@
   font-size: 28rpx;
 }
 
-.panel {
-  padding: 36rpx;
-  background: #ffffff;
-  border-radius: 24rpx;
-  box-shadow: 0 8rpx 32rpx rgba(27, 39, 51, 0.05);
+.section-gap {
+  margin-top: 36rpx;
 }
 
-.panel-title {
-  font-size: 32rpx;
+.game-list {
+  margin-bottom: 32rpx;
+}
+
+.game-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 26rpx 24rpx;
+  margin-bottom: 16rpx;
+  background: #f6f7f9;
+  border: 2rpx solid transparent;
+  border-radius: 18rpx;
+}
+
+.game-card--active {
+  background: #eef3ff;
+  border-color: #2f6bff;
+}
+
+.game-card--disabled {
+  opacity: 0.55;
+}
+
+.game-name {
+  font-size: 30rpx;
   font-weight: 600;
 }
 
-.panel-text {
-  margin-top: 18rpx;
+.game-desc {
+  margin-top: 8rpx;
   color: #68717d;
-  font-size: 27rpx;
-  line-height: 1.7;
+  font-size: 24rpx;
+}
+
+.game-tag {
+  padding: 6rpx 16rpx;
+  color: #8a929c;
+  font-size: 22rpx;
+  background: #e9ecf1;
+  border-radius: 999rpx;
+}
+
+.game-check {
+  color: #2f6bff;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.create-btn {
+  margin-top: 8rpx;
+}
+
+.divider {
+  margin: 8rpx 0 24rpx;
+  color: #9aa1aa;
+  font-size: 24rpx;
+  text-align: center;
+}
+
+.join-row {
+  display: flex;
+  align-items: center;
+}
+
+.join-input {
+  flex: 1;
+  margin-right: 16rpx;
+}
+
+.join-btn {
+  width: 180rpx;
 }
 
 .footer {
-  margin-top: 44rpx;
+  margin-top: 32rpx;
   color: #9aa1aa;
   font-size: 24rpx;
   text-align: center;

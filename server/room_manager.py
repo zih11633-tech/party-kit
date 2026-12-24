@@ -1,0 +1,339 @@
+"""房间管理：建房、加入、离开、准备、开始与数字炸弹动作。
+
+所有修改房间状态的方法都在 self._lock 内执行，并在变更后广播个性化 state 快照。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from fastapi import WebSocket
+
+from .games import bomb
+
+MAX_PLAYERS = 8
+ROOM_ID_LENGTH = 6
+ROOM_TTL_SECONDS = 2 * 3600
+NICKNAME_MAX_LENGTH = 12
+SUPPORTED_GAMES = {"bomb": "数字炸弹"}
+
+
+class RoomError(Exception):
+    """业务错误：由 main.py 转成 error 消息返回给客户端。"""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass
+class Player:
+    player_id: str
+    nickname: str
+    token: str
+    ready: bool = False
+    online: bool = True
+    websocket: WebSocket | None = None
+
+
+@dataclass
+class Room:
+    room_id: str
+    game_type: str
+    host_id: str
+    players: list[Player] = field(default_factory=list)
+    phase: str = "waiting"
+    game: dict[str, Any] = field(default_factory=dict)
+    created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
+
+    def find_player(self, player_id: str) -> Player | None:
+        for player in self.players:
+            if player.player_id == player_id:
+                return player
+        return None
+
+    def player_ids(self) -> list[str]:
+        return [player.player_id for player in self.players]
+
+
+class RoomManager:
+    def __init__(self) -> None:
+        self._rooms: dict[str, Room] = {}
+        self._sessions: dict[WebSocket, tuple[str, str]] = {}
+        self._lock = asyncio.Lock()
+
+    # ---------- 工具方法 ----------
+
+    def _new_room_id(self) -> str:
+        for _ in range(100):
+            room_id = "".join(
+                secrets.choice("0123456789") for _ in range(ROOM_ID_LENGTH)
+            )
+            if room_id not in self._rooms:
+                return room_id
+        raise RoomError("ROOM_ID_EXHAUSTED", "房间号生成失败，请稍后再试")
+
+    @staticmethod
+    def _new_player(nickname: str, ready: bool) -> Player:
+        return Player(
+            player_id="p_" + uuid.uuid4().hex[:10],
+            nickname=nickname,
+            token=secrets.token_urlsafe(18),
+            ready=ready,
+        )
+
+    @staticmethod
+    def _clean_nickname(nickname: Any) -> str:
+        if not isinstance(nickname, str):
+            raise RoomError("INVALID_NICKNAME", "昵称不能为空")
+        cleaned = nickname.strip()
+        if not cleaned:
+            raise RoomError("INVALID_NICKNAME", "昵称不能为空")
+        if len(cleaned) > NICKNAME_MAX_LENGTH:
+            raise RoomError("INVALID_NICKNAME", f"昵称不能超过 {NICKNAME_MAX_LENGTH} 个字")
+        return cleaned
+
+    def _bind(self, websocket: WebSocket, room_id: str, player_id: str) -> None:
+        self._sessions[websocket] = (room_id, player_id)
+
+    def _session(self, websocket: WebSocket) -> tuple[Room, Player]:
+        binding = self._sessions.get(websocket)
+        if binding is None:
+            raise RoomError("NOT_IN_ROOM", "你还没有加入任何房间")
+        room = self._rooms.get(binding[0])
+        player = room.find_player(binding[1]) if room is not None else None
+        if room is None or player is None:
+            self._sessions.pop(websocket, None)
+            raise RoomError("NOT_IN_ROOM", "你还没有加入任何房间")
+        return room, player
+
+    def _state_for(self, room: Room, player: Player) -> dict[str, Any]:
+        return {
+            "roomId": room.room_id,
+            "gameType": room.game_type,
+            "phase": room.phase,
+            "hostId": room.host_id,
+            "players": [
+                {
+                    "playerId": p.player_id,
+                    "nickname": p.nickname,
+                    "ready": p.ready,
+                    "online": p.online,
+                    "isHost": p.player_id == room.host_id,
+                }
+                for p in room.players
+            ],
+            "game": bomb.public_snapshot(room.game, room.phase) if room.game else None,
+            "you": {
+                "playerId": player.player_id,
+                "isHost": player.player_id == room.host_id,
+                "token": player.token,
+            },
+        }
+
+    async def _send_state(self, room: Room, player: Player) -> None:
+        websocket = player.websocket
+        if websocket is None or not player.online:
+            return
+        message = {
+            "type": "state",
+            "seq": None,
+            "payload": self._state_for(room, player),
+            "ts": int(time.time() * 1000),
+        }
+        try:
+            await websocket.send_json(message)
+        except Exception:
+            player.online = False
+            player.websocket = None
+
+    async def _broadcast_state(self, room: Room) -> None:
+        for player in list(room.players):
+            await self._send_state(room, player)
+
+    def _cleanup_idle_rooms(self) -> None:
+        now = time.time()
+        stale = [
+            room_id
+            for room_id, room in self._rooms.items()
+            if now - room.updated_at > ROOM_TTL_SECONDS
+            and not any(player.online for player in room.players)
+        ]
+        for room_id in stale:
+            self._rooms.pop(room_id, None)
+
+    # ---------- 房间操作 ----------
+
+    async def create_room(
+        self, websocket: WebSocket, nickname: Any, game_type: Any = "bomb"
+    ) -> None:
+        clean_nickname = self._clean_nickname(nickname)
+        if not isinstance(game_type, str) or game_type not in SUPPORTED_GAMES:
+            raise RoomError("UNSUPPORTED_GAME", "暂不支持该玩法")
+        async with self._lock:
+            self._cleanup_idle_rooms()
+            if websocket in self._sessions:
+                await self._leave_locked(websocket)
+            room = Room(
+                room_id=self._new_room_id(),
+                game_type=game_type,
+                host_id="",
+            )
+            host = self._new_player(clean_nickname, ready=True)
+            room.host_id = host.player_id
+            room.players.append(host)
+            host.websocket = websocket
+            self._rooms[room.room_id] = room
+            self._bind(websocket, room.room_id, host.player_id)
+            await self._send_state(room, host)
+
+    async def join_room(
+        self,
+        websocket: WebSocket,
+        room_id: Any,
+        nickname: Any,
+        token: Any = None,
+    ) -> None:
+        if not isinstance(room_id, str) or not room_id.strip():
+            raise RoomError("INVALID_ROOM_ID", "房间号不能为空")
+        room_id = room_id.strip()
+        clean_nickname = self._clean_nickname(nickname) if nickname is not None else None
+        async with self._lock:
+            self._cleanup_idle_rooms()
+            if websocket in self._sessions:
+                await self._leave_locked(websocket)
+            room = self._rooms.get(room_id)
+            if room is None:
+                raise RoomError("ROOM_NOT_FOUND", "房间不存在或已关闭")
+
+            # 重连：token 命中已有玩家则恢复座位
+            if isinstance(token, str) and token:
+                existing = next((p for p in room.players if p.token == token), None)
+                if existing is not None:
+                    existing.websocket = websocket
+                    existing.online = True
+                    if clean_nickname:
+                        existing.nickname = clean_nickname
+                    room.updated_at = time.time()
+                    self._bind(websocket, room.room_id, existing.player_id)
+                    await self._broadcast_state(room)
+                    return
+
+            if room.phase != "waiting":
+                raise RoomError("ROOM_PLAYING", "房间正在游戏中，暂时无法加入")
+            if len(room.players) >= MAX_PLAYERS:
+                raise RoomError("ROOM_FULL", "房间人数已满")
+            if clean_nickname is None:
+                raise RoomError("INVALID_NICKNAME", "昵称不能为空")
+            player = self._new_player(clean_nickname, ready=False)
+            player.websocket = websocket
+            room.players.append(player)
+            room.updated_at = time.time()
+            self._bind(websocket, room.room_id, player.player_id)
+            await self._broadcast_state(room)
+
+    async def leave_room(self, websocket: WebSocket) -> None:
+        async with self._lock:
+            await self._leave_locked(websocket)
+
+    async def _leave_locked(self, websocket: WebSocket) -> None:
+        binding = self._sessions.pop(websocket, None)
+        if binding is None:
+            return
+        room = self._rooms.get(binding[0])
+        if room is None:
+            return
+        player = room.find_player(binding[1])
+        if player is None:
+            return
+        room.players.remove(player)
+        if not room.players:
+            self._rooms.pop(room.room_id, None)
+            return
+        if room.host_id == player.player_id:
+            new_host = room.players[0]
+            room.host_id = new_host.player_id
+            new_host.ready = True
+        if (
+            room.phase == "playing"
+            and room.game.get("currentPlayerId") == player.player_id
+        ):
+            room.game["currentPlayerId"] = room.players[0].player_id
+        room.updated_at = time.time()
+        await self._broadcast_state(room)
+
+    async def disconnect(self, websocket: WebSocket) -> None:
+        """连接断开：保留座位并标记离线，等待重连。"""
+        async with self._lock:
+            binding = self._sessions.pop(websocket, None)
+            if binding is None:
+                return
+            room = self._rooms.get(binding[0])
+            if room is None:
+                return
+            player = room.find_player(binding[1])
+            if player is None:
+                return
+            player.online = False
+            player.websocket = None
+            room.updated_at = time.time()
+            await self._broadcast_state(room)
+
+    async def set_ready(self, websocket: WebSocket, ready: Any) -> None:
+        if not isinstance(ready, bool):
+            raise RoomError("INVALID_MESSAGE", "ready 必须是布尔值")
+        async with self._lock:
+            room, player = self._session(websocket)
+            if room.phase != "waiting":
+                raise RoomError("ROOM_PLAYING", "游戏进行中不能修改准备状态")
+            if player.player_id == room.host_id:
+                raise RoomError("HOST_ALWAYS_READY", "房主无需准备")
+            player.ready = ready
+            room.updated_at = time.time()
+            await self._broadcast_state(room)
+
+    async def start_game(self, websocket: WebSocket, payload: dict[str, Any]) -> None:
+        async with self._lock:
+            room, player = self._session(websocket)
+            if player.player_id != room.host_id:
+                raise RoomError("NOT_HOST", "只有房主可以开始游戏")
+            if room.phase == "playing":
+                raise RoomError("GAME_RUNNING", "游戏正在进行中")
+            if len(room.players) < 2:
+                raise RoomError("NEED_MORE_PLAYERS", "至少需要 2 名玩家才能开始")
+            if any(
+                not p.ready for p in room.players if p.player_id != room.host_id
+            ):
+                raise RoomError("NOT_READY", "还有玩家未准备")
+            low = payload.get("low", bomb.DEFAULT_LOW)
+            high = payload.get("high", bomb.DEFAULT_HIGH)
+            room.game = bomb.start_game(room.player_ids(), room.host_id, low, high)
+            room.phase = "playing"
+            room.updated_at = time.time()
+            await self._broadcast_state(room)
+
+    async def game_action(
+        self, websocket: WebSocket, action: Any, payload: dict[str, Any]
+    ) -> None:
+        async with self._lock:
+            room, player = self._session(websocket)
+            if room.phase != "playing" or not room.game:
+                raise RoomError("GAME_NOT_PLAYING", "当前没有进行中的游戏")
+            if not isinstance(action, str):
+                raise RoomError("UNKNOWN_ACTION", "缺少有效的 action")
+            room.phase = bomb.apply_action(
+                room.game,
+                room.player_ids(),
+                player.player_id,
+                action,
+                payload,
+            )
+            room.updated_at = time.time()
+            await self._broadcast_state(room)

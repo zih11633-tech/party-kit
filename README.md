@@ -12,14 +12,15 @@
 - [x] 原生小程序最小骨架：`app.js`、`app.json`、`app.wxss`、大厅占位页
 - [x] WebSocket M0 协议说明：`docs/WS_PROTOCOL.md`
 - [x] 当前工作环境自动化测试：4 项通过（Python 3.13.5）
-- [x] **本机验证**：已在 conda `zyj_DL_gpu`（Python 3.10.21）复跑 4 项测试通过
+- [x] **本机验证**：已在 conda `zyj_DL_gpu`（Python 3.10.21）复跑测试通过
 - [x] **Git 仓库**：已初始化并完成 M0 提交
 - [ ] **待用户操作**：注册个人主体小程序并将真实 AppID 写入 `miniprogram/project.config.json`
-- [ ] M1：房间创建、加入、离开、准备与断线重连
-- [ ] M1：数字炸弹服务端状态机
-- [ ] M1：小程序大厅业务、房间页与分享邀请
+- [x] M1：房间创建、加入、离开、准备与断线重连
+- [x] M1：数字炸弹服务端状态机
+- [x] M1：小程序大厅业务、房间页、数字炸弹页与分享邀请
+- [x] M1：后端自动化测试 18 项通过
 
-> 当前状态：M0 工程与本机验证已完成，待用户注册 AppID 后进入 M1。
+> 当前状态：M1 核心链路已完成（本地联调待进行），待用户注册 AppID 后继续 M2（真心话大冒险、狼人杀）。
 
 ## 技术栈
 
@@ -51,7 +52,7 @@ WebSocket 地址：`ws://127.0.0.1:8000/ws`。发送以下 JSON 可验证心跳�
 {"type":"heartbeat","seq":1,"payload":{},"ts":1766563200000}
 ```
 
-预期收到 `type` 为 `heartbeat.ack`、`seq` 为 `1` 的响应。当前 M0 仅实现心跳；`room.create` 等业务消息会返回 `UNSUPPORTED_MESSAGE`，这是预期行为，房间业务属于 M1。
+预期收到 `type` 为 `heartbeat.ack`、`seq` 为 `1` 的响应。M1 已支持 `room.create`、`room.join`、`room.leave`、`player.ready`、`game.start`、`game.action` 等消息，协议详见 [`docs/WS_PROTOCOL.md`](docs/WS_PROTOCOL.md)。
 
 ## 运行测试
 
@@ -72,10 +73,18 @@ party-kit/
 │   ├── data/              # 题库数据
 │   ├── tests/             # 后端烟测
 │   └── requirements*.txt
-├── miniprogram/           # 原生微信小程序最小骨架（大厅占位页）
+├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹）
 ├── README.md
 └── .gitignore
 ```
+
+## 本地联调（数字炸弹）
+
+1. 启动后端（见上）。
+2. 微信开发者工具导入 `miniprogram/`，编译后在模拟器输入昵称，点「创建房间」。
+3. 点「邀请好友」把卡片发给另一个微信账号，或在大厅输入 6 位房间号加入；也可点工具栏「预览」用手机扫码加入。
+4. 成员点「准备」后，房主点「开始游戏」，双方进入数字炸弹页轮流猜数。
+5. 真机调试时把 `miniprogram/utils/config.js` 的 `WS_URL` 改成电脑局域网 IP（`ws://192.168.x.x:8000/ws`），手机与电脑连同一 WiFi。
 
 ## 导入微信开发者工具
 
