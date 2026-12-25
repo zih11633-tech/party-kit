@@ -17,6 +17,7 @@ let reconnectAttempts = 0;
 let latestState = null;
 let latestStateReceivedAt = null;
 let openPromise = null;
+let cancelOpening = null;
 
 function nextSeq() {
   seq += 1;
@@ -72,7 +73,16 @@ function rejoinSavedRoom() {
   if (!session || !session.roomId || !session.token) return;
   const payload = { roomId: session.roomId, token: session.token };
   if (session.nickname) payload.nickname = session.nickname;
-  send('room.join', payload).catch(() => {});
+  request('room.join', payload, { expectRoomId: session.roomId }).catch((error) => {
+    if (!['ROOM_NOT_FOUND', 'INVALID_TOKEN', 'NOT_IN_ROOM'].includes(error.code)) return;
+    const current = wx.getStorageSync('party_session');
+    if (!current || current.roomId !== session.roomId || current.token !== session.token) return;
+    const app = typeof getApp === 'function' ? getApp() : null;
+    if (app && typeof app.clearSession === 'function') app.clearSession();
+    else wx.removeStorageSync('party_session');
+    clearLatestState();
+    if (typeof wx.reLaunch === 'function') wx.reLaunch({ url: '/pages/lobby/lobby' });
+  });
 }
 
 function connect(url) {
@@ -87,20 +97,29 @@ function connect(url) {
     const task = wx.connectSocket({ url: target });
     socketTask = task;
     let settled = false;
+    cancelOpening = () => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('连接已取消'));
+      }
+    };
 
     task.onOpen(() => {
+      if (socketTask !== task) return;
       const isReconnect = hasConnectedBefore;
       hasConnectedBefore = true;
       connected = true;
       connecting = false;
       reconnectAttempts = 0;
       settled = true;
+      cancelOpening = null;
       startHeartbeat();
       resolve();
       if (isReconnect) rejoinSavedRoom();
     });
 
     task.onMessage((res) => {
+      if (socketTask !== task) return;
       let message = null;
       try {
         message = JSON.parse(res.data);
@@ -111,6 +130,7 @@ function connect(url) {
     });
 
     task.onClose(() => {
+      if (socketTask !== task) return;
       const wasConnected = connected;
       connected = false;
       connecting = false;
@@ -118,6 +138,7 @@ function connect(url) {
       latestState = null;
       latestStateReceivedAt = null;
       stopHeartbeat();
+      cancelOpening = null;
       if (!settled) {
         settled = true;
         reject(new Error('连接服务器失败'));
@@ -129,8 +150,10 @@ function connect(url) {
     });
 
     task.onError(() => {
+      if (socketTask !== task) return;
       if (!settled) {
         settled = true;
+        cancelOpening = null;
         connecting = false;
         reject(new Error('连接服务器失败'));
       }
@@ -154,13 +177,14 @@ function send(type, payload) {
   });
 }
 
-// 发送一条消息并等待对应 seq 的 state 或 error。
+// 发送一条消息并等待对应 seq 的 state、指定 ack 或 error。
 // options: 数字（超时毫秒，兼容旧调用）或 { timeout, expectRoomId }
 //   expectRoomId：只接受该房间的 state，避免把别处广播误认成本次请求结果（建房无需传）
 function request(type, payload, options) {
   const opts = typeof options === 'number' ? { timeout: options } : options || {};
   const timeout = opts.timeout || 6000;
   const expectRoomId = opts.expectRoomId || null;
+  const responseType = opts.responseType || 'state';
   const mySeq = nextSeq();
   return new Promise((resolve, reject) => {
     let done = false;
@@ -171,7 +195,7 @@ function request(type, payload, options) {
     };
     const onMessage = (message) => {
       if (done) return;
-      if (message.type === 'state' && message.seq === mySeq) {
+      if (message.type === responseType && message.seq === mySeq) {
         const state = message.payload;
         if (expectRoomId && (!state || state.roomId !== expectRoomId)) return;
         done = true;
@@ -245,10 +269,13 @@ function close() {
     reconnectTimer = null;
   }
   stopHeartbeat();
-  if (socketTask) {
-    socketTask.close({ code: 1000 });
-  }
+  const task = socketTask;
   socketTask = null;
+  if (cancelOpening) cancelOpening();
+  cancelOpening = null;
+  if (task) {
+    task.close({ code: 1000 });
+  }
   connected = false;
   connecting = false;
   hasConnectedBefore = false;

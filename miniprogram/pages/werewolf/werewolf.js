@@ -1,5 +1,6 @@
 // 狼人杀主持人助手：玩家看自己的身份牌；主持人（房主）看全场身份并控制阶段与倒计时。
 const ws = require('../../utils/ws');
+const roomExit = require('../../utils/room-exit');
 
 const PHASE_NAMES = { night: '夜晚', day: '白天发言', voting: '投票', finished: '结算' };
 const TIMER_PRESETS = [60, 90, 120];
@@ -113,9 +114,12 @@ Page({
       const state = ws.getLatestState();
       if (state && state.roomId === this.roomId) this.applyState(state);
     } catch (error) {
-      if (error.code === 'ROOM_NOT_FOUND' || error.code === 'NOT_IN_ROOM') {
-        app.clearSession();
-        wx.reLaunch({ url: '/pages/lobby/lobby' });
+      if (['ROOM_NOT_FOUND', 'NOT_IN_ROOM', 'INVALID_TOKEN'].includes(error.code)) {
+        const current = app.globalData.session;
+        if (current && current.roomId === session.roomId && current.token === session.token) {
+          app.clearSession();
+          wx.reLaunch({ url: '/pages/lobby/lobby' });
+        }
         return;
       }
       showLocalError(error, '恢复房间失败，请返回房间');
@@ -324,6 +328,8 @@ Page({
       showLocalError(error, '操作失败');
     });
   },
+
+  onLeaveTap() { roomExit.confirmLeave(this.roomId); },
 
   onBackTap() {
     wx.navigateBack({

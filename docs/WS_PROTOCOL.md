@@ -18,7 +18,7 @@
 字段约定：
 
 - `type`：消息类型，必填字符串。
-- `seq`：客户端消息序号，选填整数；服务端向本次请求发起者返回的 state/error/heartbeat.ack 原样带回；其他玩家收到的广播 state 的 seq 为 null。
+- `seq`：客户端消息序号，选填整数；服务端向本次请求发起者返回的 state/error/heartbeat.ack/room.leave.ack 原样带回；其他玩家收到的广播 state 的 seq 为 null。
 - `payload`：业务数据对象，选填；缺省按空对象处理。
 - `ts`：客户端发送时间，毫秒时间戳。服务端暂不校验该字段。
 
@@ -29,7 +29,8 @@
 | `room.create` | `{ "nickname": "小明", "gameType": "bomb" }`；真心话可带 `"category": "family"` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu` / `blackjack`；真心话 `category` 取 `mixed`（缺省）/ `family` / `classmate` / `friends` / `crush` / `icebreaker` / `workplace` / `couple` / `holiday`；房主自动准备 |
 | `room.join` | `{ "roomId": "482913", "nickname": "小红" }` | 加入房间（仅 `waiting` 阶段可加入） |
 | `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位；`nickname` 可省略或传空串（保留原昵称），传非空则更新昵称 |
-| `room.leave` | `{}` | 主动离开房间；房主离开时自动转移房主，房间无人则关闭 |
+| `room.leave` | `{"roomId":"482913","token":"..."}`（旧客户端 `{}` 仍可用） | 定向主动退出；广播最新成员并返回 `room.leave.ack`（同 seq）；幂等，凭证已失效时不修改其他座位。房主转移，无人关闭。旧空 payload 仅广播，如需确认可传 `{"ack":true}` |
+| `room.configure` | `{"maxPlayers":8}` | 仅等待中的 21 点房主可调整 1～12 人上限，不得低于当前人数，向所有成员广播 state |
 | `player.ready` | `{ "ready": true }` | 非房主设置准备状态（仅 `waiting` 阶段） |
 | `game.start` | `{}` 或 `{ "low": 1, "high": 100 }` / `{ "boardSize": 6 }` / `{ "category": "family" }` | 房主开始游戏；`waiting` 或 `finished` 阶段可调用（即“再来一局”）；真心话可传 `category` 切换题库分类；各玩法参数见下文 |
 | `game.action` | `{ "action": "guess", "number": 42 }` | 玩法动作，具体 `action` 见各玩法章节 |
@@ -38,8 +39,8 @@
 ### 房间号与人数
 
 - 房间号为 6 位数字，由服务端生成。
-- 数字炸弹、真心话大冒险单房间最多 9 名成员；狼人杀身份分发房间最多 24 名成员（含房主）；斗地主牌桌正好 3 个座位，允许 AI 补位；21 点房间 1～6 名真人，真人轮庄至少两人。
-- 至少 2 名玩家、且所有非房主玩家都已准备，房主才能开始游戏。狼人杀自由发牌要求身份牌总数等于参与人数；仅选择经典规则时限制 6~8 名参与者。
+- 数字炸弹、真心话大冒险单房间最多 9 名成员；狼人杀身份分发房间最多 24 名成员（含房主）；斗地主牌桌正好 3 个座位，允许 AI 补位；21 点房间上限可配置（默认 6，1～12 名真人），实际人数不要求满员；随机真人庄家或轮庄至少两人。
+- 除 21 点 AI 庄家单人、斗地主 AI 补位外至少 2 名玩家。所有真人必须在线，且非房主玩家已准备，房主才能开始游戏；离线返回 `PLAYER_OFFLINE`。狼人杀自由发牌要求身份牌总数等于参与人数；仅选择经典规则时限制 6~8 名参与者。
 
 ## 服务端 → 客户端
 
@@ -158,7 +159,7 @@
 
 ## 21 点（`gameType: "blackjack"`）
 
-- 房间 1～6 名真人，房主 `game.start {dealerMode:"ai"|"rotate",truthDare:false}`；默认 AI 庄家，真人轮庄至少两人，按房间成员顺序每局轮换。连续重开保留累计积分及配置。
+- 房间 1～12 名真人，上限由房主通过 `room.configure` 设置（默认 6），`state.maxPlayers` 对所有成员公开。房主 `game.start {dealerMode:"ai"|"random"|"rotate",truthDare:false}`；单人默认 AI 庄家；多人默认每局由服务端从真人中等概率独立抽取庄家（允许连续抽中同一人）。真人轮庄按房间顺序循环；随机真人庄家和轮庄至少两人。连续重开保留累计积分及配置。
 - 每局重新洗四副牌（0～207 唯一牌 ID，`id%13+1` 是 A～K），闲家及庄家各两张，闲家牌公开，庄家暗牌仅庄家本人可见，进入庄家阶段揭晓。A 自动按 1 或 11，J/Q/K 为 10。仅初始两张非分牌手牌的 21 为天然21点。庄家天然21点直接进入揭晓结算阶段。
 - `stage` 为 players / dealer / finished；`currentPlayerId`、`currentHandIndex`、`availableActions` 指定当前操作。每次动作带当前 `turnId`，拒绝非本人或旧回合动作。
 - `game.action {action:"hit"|"stand"|"split"|"double"|"surrender",turnId:"..."}`：要牌、停牌；同点数牌面（同 rank）初始两张可分两手（仅一次，不再分牌；分 A 每手只补一张即停）；初始两张可加倍，分牌后非分 A 两张也可加倍，摸一张后自动停牌；非分牌初始两张允许投降。21 或爆牌自动结束当前手。
@@ -262,7 +263,7 @@
 - `roles` / `roleCounts`：**只发给不参与发牌的独立主持人**，其他视角（含参与发牌的房主）不会出现这两个字段。房间快照的 roleSetup 只发给房主，是上次牌堆配置，不含具体身份与玩家对应关系。
 - `timer`：`remainingMs` 为服务端计算的剩余毫秒；运行时客户端用 `endsAt - (本地时间 + (serverNow - 收到时本地时间))` 每秒刷新，暂停时 `endsAt` 为 `null`、`remainingMs` 为冻结值。
 - 已出局玩家仍能看到自己的身份牌，但不在 `aliveIds` 中。
-- 中途离开的玩家：其身份保留在 `roles` 记录中（主持人视角昵称显示为“已离开”）；主持人主动离开时优先转移给首位在线玩家，并同步更新 `game.hostId`；主动离场者退出存活名单；独立主持人模式中接任主持人者也退出存活名单，参与发牌模式下接任房主仍保持自身身份与隐私。只有经典规则触发胜负条件时自动结算。普通断线仍保留座位和身份。
+- 中途离开的玩家：其身份保留在 `roles` 记录中（主持人视角昵称显示为“已离开”）；主持人主动离开时优先转移给首位在线玩家，并同步更新 `game.hostId`；主动离场者退出存活名单；独立主持人模式中接任主持人者也退出存活名单，参与发牌模式下接任房主仍保持自身身份与隐私。只有经典规则触发胜负条件时自动结算。普通断线在 60 秒宽限期内保留座位和身份；到期按主动离场处理。
 
 ## 错误码
 
@@ -314,9 +315,11 @@
 
 ## 断线重连
 
-1. 连接断开后服务端保留玩家座位，并将该玩家标记为 `online: false` 广播给房间成员。
+1. 连接断开或广播发送失败后，服务端将真人玩家标记为 `online: false` 并广播给全体，最多保留座位 60 秒。小程序每 20 秒发送心跳；客户端无消息达 70 秒的半开连接由服务端主动断开，随后开始宽限期。
 2. 客户端重新连接后发送 `room.join { roomId, token, nickname? }`；服务端校验 `token` 命中后恢复座位并广播 `online: true`。
-3. 客户端把 `roomId + token + nickname` 存在本地（`party_session`），断线自动重连成功后会自动发送上述消息。
+3. 客户端把 `roomId + token + nickname` 存在本地（`party_session`），断线自动重连成功后会自动发送上述消息。超时或主动离开后旧 token 返回 `INVALID_TOKEN`（房间已关闭返回 `ROOM_NOT_FOUND`），客户端清除凭证返回大厅，绝不自动创建新座位。
+4. 房间页原生返回（卸载）或任意游戏内显式「离开房间」均先清除本地重连凭证，发送带房间号及 token 的定向退出、等待同 seq 的 `room.leave.ack` 后返回大厅；失败则关闭旧连接以便服务端回收。游戏页「返回房间」与切后台只取消页面监听，不退出。
+5. 主动离开立即从名单移除；断线满 60 秒由同一退出流程回收，房主优先转移给在线成员，无真人则关闭房间。斗地主/21 点成员离场时旧牌桌回等待，其他玩家重新准备（原牌局积分清零）；狼人杀按现有角色离场规则，数字炸弹同步轮到的玩家，真心话保留题目历史。
 
 ### `room.join` 处理顺序（服务端权威）
 
@@ -325,12 +328,12 @@
    - 同一连接重复带 token join 是幂等的：座位、房主身份、游戏局面都不变。
    - 新连接用同一 token 恢复时，旧连接被解绑（旧连接后续消息返回 `NOT_IN_ROOM`），不会产生重复玩家。
    - 重连可发生在任意阶段（`waiting` / `playing` / `finished`）。
-3. 同一已绑定连接未带 token 重复加入自己的房间时，也恢复原座位。跨房间的新加入先完整校验目标房间，再离开原房间；失败不影响旧座位。新玩家昵称严格校验，空昵称返回 `INVALID_NICKNAME`。
+3. 带 token 但未命中直接返回 `INVALID_TOKEN`；同一已绑定连接未带 token 重复加入自己的房间时，也恢复原座位。跨房间的新加入先完整校验目标房间，再离开原房间；失败不影响旧座位。新玩家昵称严格校验，空昵称返回 `INVALID_NICKNAME`。
 4. 新玩家在 `playing` 阶段加入返回 `ROOM_PLAYING`，在 `finished` 阶段加入返回 `ROOM_FINISHED`。
 
 ### 客户端请求匹配（`utils/ws.js`）
 
-- `request(type, payload, { timeout, expectRoomId })`：只接受与本次请求 `seq` 相同的 `state`；若指定 `expectRoomId`，还须匹配 `payload.roomId`。建房不需要指定房间号；普通广播不能完成请求。断线后清除内存快照并拒绝未完成的请求。
+- `request(type, payload, { timeout, expectRoomId, responseType })`：只接受与本次请求 `seq` 相同的 `state` 或指定的确认类型（例如 `room.leave.ack`）；若指定 `expectRoomId`，还须匹配 `payload.roomId`。建房不需要指定房间号；普通广播不能完成请求。断线后清除内存快照并拒绝未完成的请求。
 - `error` 只按 `seq` 匹配到对应请求；页面通过 `onMessage` 统一 toast 服务端业务错误，请求 `catch` 里只提示连接/超时等本地错误，避免重复弹窗。
 
 ## 单人工具：幸运轮盘

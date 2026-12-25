@@ -7,7 +7,8 @@ import uuid
 
 from . import linkage
 
-MAX_PLAYERS = 6
+MAX_PLAYERS = 12
+DEFAULT_CAPACITY = 6
 PLAYER_MS = 20_000
 AI_MS = 1_500
 AI_DEALER = "ai_dealer"
@@ -72,15 +73,17 @@ def advance(game):
 def start_game(player_ids, host_id, config=None, previous=None):
     config, previous = config or {}, previous or {}
     if not 1 <= len(player_ids) <= MAX_PLAYERS:
-        raise GameError("INVALID_PLAYERS", "21 点支持 1～6 名真人玩家")
-    mode = config.get("dealerMode", previous.get("dealerMode", "ai"))
-    if mode not in ("ai", "rotate"):
-        raise GameError("INVALID_CONFIG", "请选择 AI 庄家或真人轮庄")
-    if mode == "rotate" and len(player_ids) < 2:
-        raise GameError("NEED_MORE_PLAYERS", "真人轮庄至少需要两名玩家")
+        raise GameError("INVALID_PLAYERS", "21 点支持 1～12 名真人玩家")
+    mode = config.get("dealerMode", previous.get("dealerMode", "ai" if len(player_ids) == 1 else "random"))
+    if mode not in ("ai", "random", "rotate"):
+        raise GameError("INVALID_CONFIG", "请选择 AI 庄家、随机真人庄家或真人轮庄")
+    if mode != "ai" and len(player_ids) < 2:
+        raise GameError("NEED_MORE_PLAYERS", "真人坐庄至少需要两名玩家")
     enabled = linkage.validate_enabled(config.get("truthDare", previous.get("truthDare", False)))
     dealer = AI_DEALER
-    if mode == "rotate":
+    if mode == "random":
+        dealer = random.choice(player_ids)
+    elif mode == "rotate":
         prior = previous.get("dealerId")
         dealer = player_ids[(player_ids.index(prior)+1) % len(player_ids)] if prior in player_ids else player_ids[0]
     order = [p for p in player_ids if p != dealer]

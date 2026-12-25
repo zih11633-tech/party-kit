@@ -92,5 +92,6 @@
 
   <view class="actions">
     <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
+    <button class="btn btn-ghost" bindtap="onLeaveTap">离开房间</button>
   </view>
 </view>

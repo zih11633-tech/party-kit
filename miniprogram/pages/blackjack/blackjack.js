@@ -1,4 +1,5 @@
 const ws = require('../../utils/ws');
+const roomExit = require('../../utils/room-exit');
 
 const ACTIONS = {hit:'要牌',stand:'停牌',split:'分牌',double:'加倍',surrender:'投降'};
 const RESULTS = {blackjack:'天然21点',win:'胜',loss:'负',push:'平局',bust:'爆牌',surrender:'投降'};
@@ -36,8 +37,10 @@ Page({
       const state=ws.getLatestState();
       if(state&&state.roomId===this.roomId)this.applyState(state,ws.getLatestStateReceivedAt());
     } catch(e) {
-      if (['ROOM_NOT_FOUND','NOT_IN_ROOM'].includes(e.code)) {
-        app.clearSession();wx.reLaunch({url:'/pages/lobby/lobby'});
+      if (['ROOM_NOT_FOUND','NOT_IN_ROOM','INVALID_TOKEN'].includes(e.code)) {
+        if (app.globalData.session && app.globalData.session.token===session.token && app.globalData.session.roomId===session.roomId) {
+          app.clearSession();wx.reLaunch({url:'/pages/lobby/lobby'});
+        }
       } else if (!e.code) wx.showToast({title:e.message||'恢复失败',icon:'none'});
     }
   },
@@ -59,9 +62,14 @@ Page({
   },
   applyState(state,receivedAt=Date.now()){
     if(state.gameType!=='blackjack')return;
-    if(state.phase==='waiting'){this.cleanup();this.onBackTap();return;}
+    if(state.phase==='waiting'){
+      this.cleanup();
+      if(!this.returningToRoom){this.returningToRoom=true;wx.showToast({title:'牌桌已重置，返回房间',icon:'none'});this.onBackTap();}
+      return;
+    }
     const g=state.game||{},me=state.you.playerId;
     const name=id=>id==='ai_dealer'?'AI 庄家':((state.players||[]).find(p=>p.playerId===id)||{}).nickname||'';
+    const dealer=(state.players||[]).find(p=>p.playerId===g.dealerId);
     const turnId=g.turnId||null;
     if(state.phase==='playing' && Number.isFinite(g.deadlineAt) && Number.isFinite(g.serverNow)){
       const end=(receivedAt==null?Date.now():receivedAt)+Math.max(0,g.deadlineAt-g.serverNow);
@@ -76,7 +84,7 @@ Page({
     });
     const challenges=(g.challenges||[]).map(c=>({...c,name:name(c.playerId)}));
     const last=g.lastAutoAction;
-    this.setData({stage:g.stage,phase:state.phase,round:g.round||1,dealerName:name(g.dealerId),dealerCards:(g.dealerCards||[]).map(cardView),
+    this.setData({stage:g.stage,phase:state.phase,round:g.round||1,dealerName:name(g.dealerId)+(g.dealerId===me?'（我）':'')+(dealer&&dealer.online===false?' · 离线':''),dealerCards:(g.dealerCards||[]).map(cardView),
       dealerPoints:g.dealerPoints,dealerScore:(g.scores||{})[g.dealerId]||0,dealerDelta:(g.roundScores||{})[g.dealerId]||0,
       players,actions:(g.availableActions||[]).map(key=>({key,label:ACTIONS[key]})),myTurn:g.currentPlayerId===me,
       isHost:state.you.isHost,turnName:name(g.currentPlayerId),turnId,truthDare:!!g.truthDare,challenges,
@@ -101,5 +109,6 @@ Page({
     if(this.data.canChooseChallenge&&['truth','dare','skip'].includes(kind))this.submit('game.action',{action:'challenge.choose',kind});
   },
   onRestart(){if(this.data.isHost&&this.data.phase==='finished')this.submit('game.start',{});},
+  onLeaveTap(){roomExit.confirmLeave(this.roomId);},
   onBackTap(){wx.navigateBack({fail:()=>wx.reLaunch({url:'/pages/room/room?roomId='+this.roomId})});}
 });

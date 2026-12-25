@@ -19,6 +19,8 @@ GAME_ERRORS = (RoomError, bomb.GameError, truth.GameError, werewolf.GameError, d
 
 APP_NAME = "party-kit-api"
 APP_VERSION = "0.2.0"
+# 客户端每 20 秒心跳；长期无消息时主动关闭半开连接，避免幽灵在线座位。
+WS_IDLE_SECONDS = 70
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -89,7 +91,15 @@ async def _dispatch(
             seq,
         )
     elif message_type == "room.leave":
-        await rooms.leave_room(websocket)
+        await rooms.leave_room(websocket, payload.get("roomId"), payload.get("token"))
+        # 保留旧客户端空 payload 只广播的行为；定向退出需要确认。
+        if "roomId" in payload or payload.get("ack") is True:
+            await connections.send_json(websocket, {
+                "type": "room.leave.ack", "seq": seq,
+                "payload": {"roomId": payload.get("roomId")}, "ts": now_ms(),
+            })
+    elif message_type == "room.configure":
+        await rooms.configure_room(websocket, payload, seq)
     elif message_type == "player.ready":
         await rooms.set_ready(websocket, payload.get("ready"), seq)
     elif message_type == "game.start":
@@ -107,7 +117,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     await connections.connect(websocket)
     try:
         while True:
-            raw_message = await websocket.receive_text()
+            raw_message = await asyncio.wait_for(websocket.receive_text(), timeout=WS_IDLE_SECONDS)
 
             try:
                 message = json.loads(raw_message)
@@ -185,6 +195,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         seq,
                     ),
                 )
+    except asyncio.TimeoutError:
+        with suppress(Exception):
+            await websocket.close(code=1001)
     except WebSocketDisconnect:
         pass
     finally:

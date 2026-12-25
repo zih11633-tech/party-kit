@@ -35,7 +35,7 @@ def test_points(ranks,value):
 
 def test_natural_and_hidden_hole(monkeypatch):
     rig(monkeypatch,[card(1),card(10),card(13,1),card(13),card(7),card(12)])
-    g=bj.start_game(["a","b"],"a",{"truthDare":True})
+    g=bj.start_game(["a","b"],"a",{"dealerMode":"ai","truthDare":True})
     assert g["stage"]=="players" and g["currentPlayerId"]=="b"
     s=bj.public_snapshot(g,"playing","a")
     assert s["dealerCards"][1] is None and s["dealerPoints"] is None and "shoe" not in s
@@ -51,7 +51,7 @@ def test_natural_and_hidden_hole(monkeypatch):
 
 def test_dealer_natural_push_and_loss(monkeypatch):
     rig(monkeypatch,[card(1),card(10),card(1,1),card(13),card(9),card(12)])
-    g=bj.start_game(["a","b"],"a")
+    g=bj.start_game(["a","b"],"a",{"dealerMode":"ai"})
     assert g["stage"]=="dealer"
     finish_ai(g)
     assert g["roundScores"]=={"a":0,"b":-2,bj.AI_DEALER:2}
@@ -60,7 +60,7 @@ def test_dealer_natural_push_and_loss(monkeypatch):
 def test_split_double_surrender_and_limit(monkeypatch):
     # A两张8、B 10+6、庄家10+7；分牌补3/2；加倍补K。
     rig(monkeypatch,[card(8),card(10),card(10,1),card(8,1),card(6),card(7),card(3),card(2),card(13)])
-    g=bj.start_game(["a","b"],"a",{"truthDare":True})
+    g=bj.start_game(["a","b"],"a",{"dealerMode":"ai","truthDare":True})
     act(g,"a","split")
     assert len(g["hands"]["a"])==2 and g["currentHandIndex"]==0
     with pytest.raises(bj.GameError):act(g,"a","split")

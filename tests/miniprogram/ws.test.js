@@ -158,3 +158,28 @@ test('断线重连成功后自动用 token 恢复座位，空昵称不发送 nic
   assert.equal(rejoin.payload.token, 'tok-abc');
   assert.equal('nickname' in rejoin.payload, false);
 });
+
+test('自动重连发现座位已释放，删除旧 token 而非重新创建座位', async () => {
+  const rejoin=fake.sent.filter(m=>m.type==='room.join').pop();
+  assert.equal(rejoin.payload.token,'tok-abc');
+  pushMessage({type:'error',seq:rejoin.seq,payload:{code:'INVALID_TOKEN',message:'座位已释放'}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(fake.storage.party_session,undefined);
+  assert.equal(ws.getLatestState(),null);
+});
+
+test('room.leave 只接受指定房间、seq 和类型的确认，普通广播不算成功', async () => {
+  const req=ws.request('room.leave',{roomId:'111111',token:'tok'},{
+    expectRoomId:'111111',responseType:'room.leave.ack',
+  });
+  const seq=lastSent().seq;
+  let settled=false;
+  req.then(()=>{settled=true;});
+  pushMessage({type:'state',seq,payload:{roomId:'111111'}});
+  pushMessage({type:'room.leave.ack',seq:seq-1,payload:{roomId:'111111'}});
+  pushMessage({type:'room.leave.ack',seq,payload:{roomId:'222222'}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(settled,false);
+  pushMessage({type:'room.leave.ack',seq,payload:{roomId:'111111'}});
+  assert.deepEqual(await req,{roomId:'111111'});
+});

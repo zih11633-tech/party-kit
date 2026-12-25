@@ -1,4 +1,5 @@
 const ws = require('../../utils/ws');
+const roomExit = require('../../utils/room-exit');
 const { validateRange, readInteger } = require('../../utils/bomb-range');
 
 function findName(players, playerId) {
@@ -76,9 +77,12 @@ Page({
       const state = ws.getLatestState();
       if (state && state.roomId === this.roomId) this.applyState(state);
     } catch (error) {
-      if (error.code === 'ROOM_NOT_FOUND' || error.code === 'NOT_IN_ROOM') {
-        app.clearSession();
-        wx.reLaunch({ url: '/pages/lobby/lobby' });
+      if (['ROOM_NOT_FOUND', 'NOT_IN_ROOM', 'INVALID_TOKEN'].includes(error.code)) {
+        const current = app.globalData.session;
+        if (current && current.roomId === session.roomId && current.token === session.token) {
+          app.clearSession();
+          wx.reLaunch({ url: '/pages/lobby/lobby' });
+        }
         return;
       }
       showLocalError(error, '恢复房间失败，请返回房间');
@@ -242,6 +246,8 @@ Page({
       showLocalError(error, '操作失败');
     });
   },
+
+  onLeaveTap() { roomExit.confirmLeave(this.roomId); },
 
   onBackTap() {
     wx.navigateBack({

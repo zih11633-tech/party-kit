@@ -753,3 +753,117 @@ test('21 点结算显示分牌结果与累计积分，败方可选择跳过', ()
     assert.deepEqual(sent,[{action:'challenge.choose',kind:'skip'}]);
   } finally {ws.send=original;}
 });
+
+test('21 点多人默认随机真人庄家，房主可配置人数上限，离线不准开局', async () => {
+  reset();
+  const page = instantiate(roomDef);
+  page.onLoad({roomId:'123456'});
+  const s = makeState({gameType:'blackjack',maxPlayers:6,you:{playerId:'p_host',isHost:true}});
+  s.players[1].ready = true;
+  page.applyState(s);
+  assert.equal(page.data.dealerMode, 'random');
+  assert.equal(page.data.canStart, true);
+  const originalSend=ws.send, originalRequest=ws.request;
+  const calls=[];
+  ws.send=(type,payload)=>{calls.push({type,payload});return Promise.resolve();};
+  ws.request=async (type,payload,options)=>{calls.push({type,payload,options});};
+  try {
+    page.onStartTap();
+    assert.deepEqual(calls[0],{type:'game.start',payload:{dealerMode:'random',truthDare:false}});
+    await page.onBlackjackCapacity({detail:{value:11}});
+    assert.deepEqual(calls[1],{type:'room.configure',payload:{maxPlayers:12},options:{expectRoomId:'123456'}});
+    await page.onBlackjackCapacity({detail:{value:0}});
+    assert.equal(calls.length,2);
+    page.applyState({...s,maxPlayers:12,players:[s.players[0],{...s.players[1],online:false}]});
+    assert.equal(page.data.maxPlayers,12);
+    assert.equal(page.data.hasOffline,true);
+    assert.equal(page.data.canStart,false);
+    page.onDealerMode({currentTarget:{dataset:{mode:'ai'}}});
+    assert.equal(page.data.canStart,false);
+    page.applyState({...s,maxPlayers:12});
+    assert.equal(page.data.dealerMode,'ai','显式选择 AI 不被成员广播覆盖');
+    assert.equal(page.data.canStart,true);
+  } finally {ws.send=originalSend;ws.request=originalRequest;}
+});
+
+const roomExit = require('../../miniprogram/utils/room-exit');
+
+test('进入游戏/切后台只取消订阅，原生返回卸载房间才定向退出并等待确认', async () => {
+  reset();
+  const page=instantiate(roomDef);
+  page.onLoad({roomId:'123456'});
+  appStub.globalData.session={roomId:'123456',token:'seat-token'};
+  const oldConnect=ws.connect, oldRequest=ws.request;
+  const calls=[];
+  let confirm;
+  ws.connect=()=>Promise.resolve();
+  ws.request=(type,payload,opts)=>{
+    calls.push({type,payload,opts});
+    return new Promise(resolve=>{confirm=resolve;});
+  };
+  try {
+    page.onHide();
+    assert.equal(appStub.globalData.session.token,'seat-token');
+    assert.equal(calls.length,0);
+    page.onUnload();
+    assert.equal(appStub.globalData.session,null,'立即撤销自动重连凭证');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls,[{type:'room.leave',payload:{roomId:'123456',token:'seat-token'},opts:{expectRoomId:'123456',responseType:'room.leave.ack'}}]);
+    let finished=false;
+    const waiting=roomExit.waitForLeave().then(()=>{finished=true;});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(finished,false,'不能把发送成功当作退出成功');
+    confirm({roomId:'123456'});
+    await waiting;
+    assert.equal(finished,true);
+    // 迟到的旧房间卸载不能误清理另一个房间的会话。
+    appStub.globalData.session={roomId:'654321',token:'new-seat'};
+    page.onUnload();
+    assert.equal(appStub.globalData.session.token,'new-seat');
+    assert.equal(calls.length,1);
+  } finally {ws.connect=oldConnect;ws.request=oldRequest;appStub.globalData.session=null;}
+});
+
+test('对局内返回房间保持座位，离开按钮确认后退出且只等待对应 ack', async () => {
+  reset();
+  appStub.globalData.session={roomId:'123456',token:'game-seat'};
+  const page=instantiate(blackjackDef);
+  page.onLoad({roomId:'123456'});
+  const oldConnect=ws.connect,oldRequest=ws.request,oldModal=wx.showModal,oldLaunch=wx.reLaunch;
+  const calls=[], launches=[];
+  let modal;
+  ws.connect=()=>Promise.resolve();
+  ws.request=async(type,payload,opts)=>{calls.push({type,payload,opts});return {roomId:'123456'};};
+  wx.showModal=opts=>{modal=opts;};
+  wx.reLaunch=opts=>{launches.push(opts.url);};
+  try {
+    page.onBackTap();
+    assert.equal(appStub.globalData.session.token,'game-seat');
+    assert.equal(calls.length,0);
+    page.onLeaveTap();
+    await modal.success({confirm:false});
+    assert.equal(calls.length,0);
+    page.onLeaveTap();
+    await modal.success({confirm:true});
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].type,'room.leave');
+    assert.equal(appStub.globalData.session,null);
+    assert.deepEqual(launches,['/pages/lobby/lobby']);
+  } finally {ws.connect=oldConnect;ws.request=oldRequest;wx.showModal=oldModal;wx.reLaunch=oldLaunch;appStub.globalData.session=null;}
+});
+
+test('离开未确认时清理旧连接，禁止旧会话自动重连', async () => {
+  reset();
+  appStub.globalData.session={roomId:'123456',token:'lost'};
+  const oldConnect=ws.connect,oldRequest=ws.request,oldClose=ws.close;
+  let closed=0;
+  ws.connect=()=>Promise.resolve();
+  ws.request=()=>Promise.reject(new Error('网络错误'));
+  ws.close=()=>{closed++;};
+  try {
+    assert.equal(await roomExit.leaveRoom('123456'),false);
+    assert.equal(appStub.globalData.session,null);
+    assert.equal(closed,1);
+    assert.ok(toasts.includes('退出未确认，离线座位将自动释放'));
+  } finally {ws.connect=oldConnect;ws.request=oldRequest;ws.close=oldClose;appStub.globalData.session=null;}
+});

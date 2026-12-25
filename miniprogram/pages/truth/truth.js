@@ -1,5 +1,6 @@
 // 真心话大冒险：抽卡 + 房间内自定义题目。所有抽题与去重由服务端完成，页面只渲染快照。
 const ws = require('../../utils/ws');
+const roomExit = require('../../utils/room-exit');
 
 const KIND_NAMES = { truth: '真心话', dare: '大冒险' };
 
@@ -70,9 +71,12 @@ Page({
       const state = ws.getLatestState();
       if (state && state.roomId === this.roomId) this.applyState(state);
     } catch (error) {
-      if (error.code === 'ROOM_NOT_FOUND' || error.code === 'NOT_IN_ROOM') {
-        app.clearSession();
-        wx.reLaunch({ url: '/pages/lobby/lobby' });
+      if (['ROOM_NOT_FOUND', 'NOT_IN_ROOM', 'INVALID_TOKEN'].includes(error.code)) {
+        const current = app.globalData.session;
+        if (current && current.roomId === session.roomId && current.token === session.token) {
+          app.clearSession();
+          wx.reLaunch({ url: '/pages/lobby/lobby' });
+        }
         return;
       }
       showLocalError(error, '恢复房间失败，请返回房间');
@@ -246,6 +250,8 @@ Page({
       showLocalError(error, '操作失败');
     });
   },
+
+  onLeaveTap() { roomExit.confirmLeave(this.roomId); },
 
   onBackTap() {
     wx.navigateBack({

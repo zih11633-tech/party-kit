@@ -10,6 +10,7 @@
       <view class="panel-title">{{gameName}}</view>
       <view class="phase-tag">{{phaseLabel}}</view>
     </view>
+    <view wx:if="{{hasOffline}}" class="hint">离线成员可在 60 秒内重连，超时自动释放座位。</view>
     <view class="player-list">
       <view wx:for="{{players}}" wx:key="playerId" class="player-row">
         <view class="player-name">
@@ -36,10 +37,14 @@
     </view>
   </view>
   <view wx:if="{{gameType === 'blackjack'}}" class="panel">
-    <view>1～6 名真人参与 · 固定娱乐积分</view>
+    <view>当前 {{players.length}} / {{maxPlayers}} 名真人 · 固定娱乐积分</view>
+    <picker wx:if="{{isHost && phase === 'waiting'}}" mode="selector" range="{{seatOptions}}" value="{{seatIndex}}" bindchange="onBlackjackCapacity">
+      <view class="mode-row"><text>房间人数上限</text><text>{{maxPlayers}} 人 ›</text></view>
+    </picker>
     <view wx:if="{{isHost && !inGame}}">
       <view class="mode-row">
         <view class="mode-chip {{dealerMode === 'ai' ? 'mode-active' : ''}}" data-mode="ai" bindtap="onDealerMode">AI 庄家</view>
+        <view class="mode-chip {{dealerMode === 'random' ? 'mode-active' : ''}}" data-mode="random" bindtap="onDealerMode">随机真人庄家</view>
         <view class="mode-chip {{dealerMode === 'rotate' ? 'mode-active' : ''}}" data-mode="rotate" bindtap="onDealerMode">真人轮庄（2人起）</view>
       </view>
       <view class="mode-row"><text>真心话大冒险联动</text><switch checked="{{blackjackTruthDare}}" bindchange="onBlackjackTruthToggle" /></view>
@@ -127,7 +132,7 @@
   </view>
 
   <view class="hint" wx:if="{{isHost && !inGame && !canStart}}">
-    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : (gameType === 'doudizhu' ? '邀请好友或开启 AI 补位，并等待真人玩家准备' : (gameType === 'blackjack' ? '请等待玩家准备，真人轮庄至少两人' : '至少 2 名玩家，且所有成员准备后才能开始'))}}
+    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : (gameType === 'doudizhu' ? '邀请好友或开启 AI 补位，并等待真人玩家准备' : (gameType === 'blackjack' ? '请等待所有玩家在线并准备，真人坐庄至少两人' : '至少 2 名玩家，且所有成员准备后才能开始'))}}
   </view>
   <view class="hint" wx:if="{{gameType === 'werewolf' && isHost && inGame}}">
     身份已分发，点击进入游戏查看

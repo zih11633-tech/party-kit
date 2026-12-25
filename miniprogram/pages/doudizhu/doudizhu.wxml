@@ -92,4 +92,5 @@
     <button wx:if="{{isHost}}" class="btn btn-primary" disabled="{{sending}}" bindtap="onRestart">再来一局（保留积分）</button>
   </view>
   <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
+    <button class="btn btn-ghost" bindtap="onLeaveTap">离开房间</button>
 </view>

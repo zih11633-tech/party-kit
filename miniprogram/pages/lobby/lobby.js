@@ -1,7 +1,8 @@
 const ws = require('../../utils/ws');
+const roomExit = require('../../utils/room-exit');
 
 const GAMES = [
-  { key: "blackjack", name: "21 点", desc: "单人或多人，AI 庄家与真人轮庄", available: true },
+  { key: "blackjack", name: "21 点", desc: "单人或多人，随机真人庄家或 AI 庄家", available: true },
   { key: "doudizhu", name: "斗地主", desc: "好友联机或 AI 补位，抢地主、加倍与积分", available: true },
   { key: 'bomb', name: '数字炸弹', desc: '轮流猜数，猜中炸弹的人输', available: true },
   { key: 'truth', name: '真心话大冒险', desc: '对局内选择题库，不重复抽题', available: true },
@@ -82,6 +83,7 @@ Page({
     if (!nickname) return;
     this.setData({ loading: true });
     try {
+      await roomExit.waitForLeave();
       await ws.connect();
       const payload = { nickname, gameType: this.data.gameType };
       const state = await ws.request('room.create', payload);
@@ -104,6 +106,7 @@ Page({
     }
     this.setData({ loading: true });
     try {
+      await roomExit.waitForLeave();
       await ws.connect();
       const state = await ws.request('room.join', { roomId, nickname });
       this.enterRoom(state, nickname);

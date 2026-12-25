@@ -1,4 +1,5 @@
 const ws = require('../../utils/ws');
+const roomExit = require('../../utils/room-exit');
 const { validateRange } = require('../../utils/bomb-range');
 
 const GAME_NAMES = {
@@ -100,6 +101,8 @@ Page({
     fillBots: false,
     blackjackTruthDare: false,
     dealerMode: 'ai',
+    seatOptions: Array.from({length: 12}, (_, i) => i + 1),
+    seatIndex: 5,
     bombLow: '1',
     bombHigh: '100',
     bombRangeError: '',
@@ -119,6 +122,7 @@ Page({
     this.navigating = false;
     this.roleSetupLoaded = false;
     this.bombSetupLoaded = false;
+    this.dealerModePicked = false;
     this.roleRowSeq = 2;
   },
 
@@ -161,9 +165,12 @@ Page({
         this.applyState(state);
       }
     } catch (error) {
-      if (error.code === 'ROOM_NOT_FOUND' || error.code === 'NOT_IN_ROOM') {
-        app.clearSession();
-        wx.reLaunch({ url: '/pages/lobby/lobby' });
+      if (['ROOM_NOT_FOUND', 'NOT_IN_ROOM', 'INVALID_TOKEN'].includes(error.code)) {
+        const current = app.globalData.session;
+        if (current && current.roomId === session.roomId && current.token === session.token) {
+          app.clearSession();
+          wx.reLaunch({ url: '/pages/lobby/lobby' });
+        }
         return;
       }
       showLocalError(error, '连接房间失败');
@@ -182,6 +189,8 @@ Page({
       this.unsubscribe();
       this.unsubscribe = null;
     }
+    // 原生返回键/侧滑退出房间页也是真正离开；onHide（进入游戏/切后台）不是。
+    roomExit.leaveRoom(this.roomId);
   },
 
   handleMessage(message) {
@@ -203,12 +212,7 @@ Page({
       .filter((p) => p.playerId !== state.hostId)
       .every((p) => p.ready);
     const inGame = isInGame(state.phase);
-    const baseCanStart =
-      state.you.isHost &&
-      (state.gameType === "doudizhu" ? state.players.length === 3 || this.data.fillBots :
-        state.gameType === "blackjack" ? (state.players.length >= (this.data.dealerMode === 'rotate' ? 2 : 1)) : state.players.length >= 2) &&
-      othersReady &&
-      !inGame;
+    const allOnline = state.players.every(p => p.bot || p.online !== false);
 
     const previous = this.lastPhase;
     const configPatch = {};
@@ -241,7 +245,13 @@ Page({
       configPatch.dealerMode = state.game.dealerMode || 'ai';
       configPatch.blackjackTruthDare = !!state.game.truthDare;
       this.blackjackSetupLoaded = true;
+    } else if (state.gameType === 'blackjack' && state.you.isHost && !state.game && !this.dealerModePicked) {
+      configPatch.dealerMode = state.players.length > 1 ? 'random' : 'ai';
     }
+    const next = {...this.data, ...configPatch};
+    const baseCanStart = state.you.isHost && othersReady && allOnline && !inGame &&
+      (state.gameType === 'doudizhu' ? state.players.length === 3 || next.fillBots :
+        state.gameType === 'blackjack' ? state.players.length >= (next.dealerMode === 'ai' ? 1 : 2) : state.players.length >= 2);
     const truthPack = state.gameType === 'truth'
       ? (state.category || (state.game && state.game.pack) || 'mixed')
       : '';
@@ -259,7 +269,9 @@ Page({
       myReady: me ? me.ready : false,
       baseCanStart,
       canStart: baseCanStart,
-      maxPlayers: state.maxPlayers || 24,
+      maxPlayers: state.maxPlayers || (state.gameType === 'blackjack' ? 6 : 24),
+      seatIndex: (state.maxPlayers || 6) - 1,
+      hasOffline: !allOnline,
       ...configPatch,
     };
     if (state.gameType === 'werewolf' && state.you.isHost) {
@@ -348,11 +360,11 @@ Page({
 
   updateCardStart(patch) {
     const next = Object.assign({},this.data,patch);
-    const ready = next.players.every(p => p.playerId === next.myPlayerId || p.ready);
+    const ready = next.players.every(p => (p.bot || p.online !== false) && (p.playerId === next.myPlayerId || p.ready));
     const count = next.players.length;
     const can = next.isHost && !next.inGame && ready &&
       (next.gameType === 'doudizhu' ? count === 3 || next.fillBots :
-       next.dealerMode === 'rotate' ? count >= 2 : count >= 1);
+       next.dealerMode === 'ai' ? count >= 1 : count >= 2);
     this.setData({...patch,baseCanStart:can,canStart:can});
   },
 
@@ -362,7 +374,27 @@ Page({
 
   onDealerMode(e) {
     const mode=e.currentTarget.dataset.mode;
-    if (this.data.isHost && !this.data.inGame && ['ai','rotate'].includes(mode)) this.updateCardStart({dealerMode:mode});
+    if (this.data.isHost && !this.data.inGame && ['ai','random','rotate'].includes(mode)) {
+      this.dealerModePicked = true;
+      this.updateCardStart({dealerMode:mode});
+    }
+  },
+
+  async onBlackjackCapacity(e) {
+    if (!this.data.isHost || this.data.phase !== 'waiting' || this.capacitySending) return;
+    const maxPlayers = this.data.seatOptions[Number(e.detail.value)];
+    if (!maxPlayers || maxPlayers < this.data.players.length) {
+      wx.showToast({title:'上限不能小于当前房间人数',icon:'none'});
+      return;
+    }
+    this.capacitySending = true;
+    try {
+      await ws.request('room.configure', {maxPlayers}, {expectRoomId:this.roomId});
+    } catch (error) {
+      showLocalError(error, '修改人数失败');
+    } finally {
+      this.capacitySending = false;
+    }
   },
 
   onBlackjackTruthToggle(e) {
@@ -410,7 +442,7 @@ Page({
     }
     if (this.data.gameType === 'blackjack') {
       if (!this.data.baseCanStart) {
-        wx.showToast({title:'真人轮庄需要至少两人且准备完成',icon:'none'});
+        wx.showToast({title:'真人坐庄至少两人，所有成员须在线且准备完成',icon:'none'});
         return;
       }
       payload={dealerMode:this.data.dealerMode,truthDare:!!this.data.blackjackTruthDare};
@@ -442,17 +474,7 @@ Page({
   },
 
   onLeaveTap() {
-    wx.showModal({
-      title: '离开房间',
-      content: '确定要离开当前房间吗？',
-      success: (res) => {
-        if (!res.confirm) return;
-        ws.send('room.leave', {}).catch(() => {});
-        getApp().clearSession();
-        ws.clearLatestState();
-        wx.reLaunch({ url: '/pages/lobby/lobby' });
-      },
-    });
+    roomExit.confirmLeave(this.roomId);
   },
 
   onShareAppMessage() {

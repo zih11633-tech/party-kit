@@ -1,4 +1,5 @@
 const ws = require('../../utils/ws');
+const roomExit = require('../../utils/room-exit');
 
 function showLocalError(error, fallback) {
   if (!error || !error.code) wx.showToast({ title: (error && error.message) || fallback, icon: 'none' });
@@ -60,9 +61,12 @@ Page({
       const state = ws.getLatestState();
       if (state && state.roomId === this.roomId) this.applyState(state, ws.getLatestStateReceivedAt());
     } catch (error) {
-      if (error.code === 'ROOM_NOT_FOUND' || error.code === 'NOT_IN_ROOM') {
-        app.clearSession();
-        wx.reLaunch({ url: '/pages/lobby/lobby' });
+      if (['ROOM_NOT_FOUND', 'NOT_IN_ROOM', 'INVALID_TOKEN'].includes(error.code)) {
+        const current = app.globalData.session;
+        if (current && current.roomId === session.roomId && current.token === session.token) {
+          app.clearSession();
+          wx.reLaunch({ url: '/pages/lobby/lobby' });
+        }
         return;
       }
       showLocalError(error, '恢复房间失败，请返回房间');
@@ -123,7 +127,11 @@ Page({
     if (state.phase === 'waiting') {
       this.localDeadline = null;
       this.stopClock();
-      wx.navigateBack({ fail: () => wx.reLaunch({ url: '/pages/room/room?roomId=' + this.roomId }) });
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        wx.showToast({ title:'牌桌已重置，返回房间', icon:'none' });
+        this.onBackTap();
+      }
       return;
     }
     const g = state.game || {};
@@ -231,5 +239,7 @@ Page({
   onRestart() {
     if (this.data.isHost && this.data.phase === 'finished') this.submit('game.start', {});
   },
+  onLeaveTap() { roomExit.confirmLeave(this.roomId); },
+
   onBackTap() { wx.navigateBack({ fail: () => wx.reLaunch({ url: '/pages/room/room?roomId=' + this.roomId }) }); },
 });

@@ -89,5 +89,6 @@
   <view class="actions">
     <button wx:if="{{isHost}}" class="btn btn-secondary" bindtap="onRestartTap">重新洗牌</button>
     <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
+    <button class="btn btn-ghost" bindtap="onLeaveTap">离开房间</button>
   </view>
 </view>
