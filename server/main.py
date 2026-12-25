@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from typing import Any
 
@@ -18,7 +20,19 @@ GAME_ERRORS = (RoomError, bomb.GameError, truth.GameError, werewolf.GameError, d
 APP_NAME = "party-kit-api"
 APP_VERSION = "0.2.0"
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(rooms.run_timers())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Party Kit API",
     description="线下聚会辅助工具后端服务",
     version=APP_VERSION,

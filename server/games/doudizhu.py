@@ -3,7 +3,20 @@ from __future__ import annotations
 
 from collections import Counter
 import random
+import time
+import uuid
 from . import linkage
+
+BID_MS = 10_000
+ROB_MS = 10_000
+DOUBLE_MS = 10_000
+PLAY_MS = 20_000
+AUTO_MS = 1_500
+TIMED_ACTIONS = {"bid", "rob", "reveal", "double", "play", "pass"}
+
+
+def now_ms():
+    return int(time.time() * 1000)
 
 
 class GameError(Exception):
@@ -85,7 +98,7 @@ def start_game(player_ids, host_id, config=None, previous=None):
     scores = previous.get("scores", {})
     deck = list(range(54))
     random.shuffle(deck)
-    return {
+    game = {
         "order": list(player_ids), "hands": {p: sorted(deck[i*17:(i+1)*17]) for i, p in enumerate(player_ids)},
         "bottom": deck[51:], "stage": "bidding", "currentPlayerId": random.choice(player_ids),
         "bids": [], "landlordId": None, "lastPlay": None, "passes": 0,
@@ -97,7 +110,67 @@ def start_game(player_ids, host_id, config=None, previous=None):
         "roundScores": {}, "spring": None, "revealedId": None,
         "candidateId": None, "callerId": None, "robQueue": [], "robs": [],
         "truthDare": enabled, "challenges": {},
+        "autoPlayers": [], "lastAutoAction": None,
     }
+    reset_timer(game)
+    return game
+
+
+def reset_timer(game, now=None):
+    """只在新回合/阶段或当前玩家取消托管时重新计时。"""
+    stage = game["stage"]
+    duration = {"bidding": BID_MS, "robbing": ROB_MS, "doubling": DOUBLE_MS, "cards": PLAY_MS}.get(stage, 0)
+    if stage == "cards" and game["currentPlayerId"] in game["autoPlayers"]:
+        duration = AUTO_MS
+    game["turnId"] = uuid.uuid4().hex if duration else None
+    game["deadlineAt"] = (now_ms() if now is None else now) + duration if duration else None
+    game["durationMs"] = duration
+
+
+def expired(game, now=None):
+    deadline = game.get("deadlineAt")
+    return deadline is not None and (now_ms() if now is None else now) >= deadline
+
+
+def cancel_auto(game, player_id):
+    if game["stage"] != "cards" or player_id not in game["autoPlayers"]:
+        raise GameError("NOT_AUTO", "当前没有托管可取消")
+    game["autoPlayers"].remove(player_id)
+    if game["currentPlayerId"] == player_id:
+        reset_timer(game)
+
+
+def expire_turn(game, player_ids, now=None):
+    """服务端超时动作，复用实际出牌校验与结算逻辑。"""
+    now = now_ms() if now is None else now
+    if not expired(game, now):
+        return None
+    stage = game["stage"]
+    actor = game["currentPlayerId"]
+    before_turn = game["turnId"]
+    if stage == "doubling":
+        actors = [p for p in player_ids if p not in game["doubles"]]
+        phase = "playing"
+        for p in actors:
+            phase = _apply_action(game, player_ids, p, "double", {"factor": 1})
+        action = "double"
+    else:
+        actors = [actor]
+        if stage == "bidding":
+            action, payload = "bid", {"bid": 0}
+        elif stage == "robbing":
+            action, payload = "rob", {"rob": False}
+        elif stage == "cards":
+            from .doudizhu_ai import choose_action
+            if actor not in game["autoPlayers"]:
+                game["autoPlayers"].append(actor)
+            action, payload = choose_action(game["hands"][actor], game["lastPlay"], actor, game["landlordId"])
+        else:
+            return None
+        phase = _apply_action(game, player_ids, actor, action, payload)
+    reset_timer(game, now)
+    game["lastAutoAction"] = {"playerIds": actors, "action": action, "turnId": before_turn}
+    return phase
 
 
 def advance(game, player):
@@ -155,6 +228,21 @@ def choose_challenge(game, player_id, payload):
 
 
 def apply_action(game, player_ids, player_id, action, payload):
+    stage = game["stage"]
+    if action == "auto.cancel":
+        cancel_auto(game, player_id)
+        return "playing"
+    if stage == "cards" and player_id in game["autoPlayers"]:
+        raise GameError("AUTO_ACTIVE", "请先取消托管再手动出牌")
+    phase = _apply_action(game, player_ids, player_id, action, payload)
+    # 加倍是全员同时选择，部分玩家选择后不得刷新全场截止时间。
+    if stage != "doubling" or game["stage"] != "doubling":
+        reset_timer(game)
+    game["lastAutoAction"] = None
+    return phase
+
+
+def _apply_action(game, player_ids, player_id, action, payload):
     stage = game["stage"]
     if stage == "finished":
         raise GameError("GAME_NOT_PLAYING", "本局已结束")
@@ -269,4 +357,6 @@ def public_snapshot(game, phase, viewer_id=None, is_host=False):
         "candidateId": game["candidateId"], "robs": game["robs"], "revealedId": game["revealedId"],
         "revealedHand": game["hands"][game["revealedId"]] if game["revealedId"] else [],
         "truthDare": game["truthDare"], "challenges": list(game["challenges"].values()),
+        "turnId": game["turnId"], "deadlineAt": game["deadlineAt"], "durationMs": game["durationMs"],
+        "serverNow": now_ms(), "autoPlayers": game["autoPlayers"], "lastAutoAction": game["lastAutoAction"],
     }

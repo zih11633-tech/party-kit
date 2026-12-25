@@ -15,6 +15,7 @@ let heartbeatTimer = null;
 let reconnectTimer = null;
 let reconnectAttempts = 0;
 let latestState = null;
+let latestStateReceivedAt = null;
 let openPromise = null;
 
 function nextSeq() {
@@ -36,6 +37,7 @@ function handleMessage(message) {
   if (!message || typeof message !== 'object') return;
   if (message.type === 'state') {
     latestState = message.payload;
+    latestStateReceivedAt = Date.now();
   }
   notify(message);
 }
@@ -114,6 +116,7 @@ function connect(url) {
       connecting = false;
       socketTask = null;
       latestState = null;
+      latestStateReceivedAt = null;
       stopHeartbeat();
       if (!settled) {
         settled = true;
@@ -222,8 +225,13 @@ function getLatestState() {
   return latestState;
 }
 
+function getLatestStateReceivedAt() {
+  return latestStateReceivedAt;
+}
+
 function clearLatestState() {
   latestState = null;
+  latestStateReceivedAt = null;
 }
 
 function isConnected() {
@@ -246,6 +254,7 @@ function close() {
   hasConnectedBefore = false;
   openPromise = null;
   latestState = null;
+  latestStateReceivedAt = null;
   notify({ type: 'ws.close', seq: null, payload: {}, ts: Date.now() });
 }
 
@@ -255,6 +264,7 @@ module.exports = {
   request,
   onMessage,
   getLatestState,
+  getLatestStateReceivedAt,
   clearLatestState,
   isConnected,
   close,

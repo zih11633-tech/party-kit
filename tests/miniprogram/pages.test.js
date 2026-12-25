@@ -585,3 +585,92 @@ test('斗地主结算展示积分、明牌、春天与败方联动，重开保�
     assert.deepEqual(sent[2],{type:'game.start',payload:{}});
   } finally { ws.send=original; }
 });
+
+test('斗地主倒计时使用服务端剩余时间与快照接收时刻，缓存或同回合广播不重置', () => {
+  const page=instantiate(cardsDef);
+  const local=Date.now();
+  const state=makeState({gameType:'doudizhu',phase:'playing',game:{
+    stage:'bidding',currentPlayerId:'p_guest',turnId:'t1',deadlineAt:130000,serverNow:120000,myHand:[0,53]
+  }});
+  page.applyState(state,local-4000);
+  assert.equal(page.data.secondsLeft,6);
+  assert.equal(page.localDeadline,local+6000);
+  page.applyState({...state,game:{...state.game,serverNow:125000}},local+2000);
+  assert.equal(page.localDeadline,local+6000, '同回合不同广播不能延长倒计时');
+  page.refreshClock(local+6001);
+  assert.equal(page.data.secondsLeft,0);
+  assert.equal(page.data.clockExpired,true);
+  page.applyState({...state,game:{...state.game,turnId:'t2',deadlineAt:140000,serverNow:130000}},Date.now());
+  assert.equal(page.data.secondsLeft,10);
+  assert.equal(page.data.clockExpired,false);
+  page.applyState({...state,phase:'finished',game:{stage:'finished',turnId:null,deadlineAt:null}});
+  assert.equal(page.data.secondsLeft,null);
+});
+
+test('斗地主超时不由客户端发送动作，操作携带回合标识且过期禁用', () => {
+  const page=instantiate(cardsDef);
+  const state=makeState({gameType:'doudizhu',phase:'playing',game:{
+    stage:'robbing',currentPlayerId:'p_guest',turnId:'rob1',deadlineAt:10000,serverNow:0
+  }});
+  const sent=[];
+  const original=ws.send;
+  ws.send=(type,payload)=>{sent.push(payload);return Promise.resolve();};
+  try {
+    page.applyState(state);
+    page.onRob({currentTarget:{dataset:{rob:'yes'}}});
+    assert.deepEqual(sent,[{action:'rob',rob:true,turnId:'rob1'}]);
+    page.applyState(state);
+    page.refreshClock(page.localDeadline+1);
+    page.onRob({currentTarget:{dataset:{rob:'no'}}});
+    assert.equal(sent.length,1);
+    assert.equal(page.data.secondsLeft,0);
+  } finally { ws.send=original; }
+});
+
+test('斗地主托管时禁止选牌出牌，允许取消，恢复手动新回合', () => {
+  const page=instantiate(cardsDef);
+  const state=makeState({gameType:'doudizhu',phase:'playing',game:{
+    stage:'cards',currentPlayerId:'p_guest',turnId:'auto1',deadlineAt:11500,serverNow:10000,
+    myHand:[4,8],autoPlayers:['p_guest'],lastAutoAction:{playerIds:['p_guest'],action:'play'}
+  }});
+  const sent=[];
+  const original=ws.send;
+  ws.send=(type,payload)=>{sent.push(payload);return Promise.resolve();};
+  try {
+    page.applyState(state);
+    assert.equal(page.data.autoActive,true);
+    assert.equal(page.data.currentAuto,true);
+    assert.match(page.data.lastAutoText,/托管出牌/);
+    page.onCardTap({currentTarget:{dataset:{id:4}}});
+    page.onPlay();
+    assert.deepEqual(page.data.selectedIds,[]);
+    assert.equal(sent.length,0);
+    page.onCancelAuto();
+    assert.deepEqual(sent[0],{action:'auto.cancel'});
+    page.applyState({...state,game:{...state.game,turnId:'manual2',deadlineAt:30000,autoPlayers:[]}});
+    assert.equal(page.data.autoActive,false);
+    page.onCardTap({currentTarget:{dataset:{id:4}}});
+    page.onPlay();
+    assert.deepEqual(sent[1],{action:'play',cards:[4],turnId:'manual2'});
+  } finally { ws.send=original; }
+});
+
+test('斗地主明牌确认弹窗不允许跨回合提交', () => {
+  const page=instantiate(cardsDef);
+  const state=makeState({gameType:'doudizhu',phase:'playing',game:{
+    stage:'bidding',currentPlayerId:'p_host',turnId:'bid1',deadlineAt:10000,serverNow:0
+  }});
+  const sent=[];
+  const original=ws.send;
+  const modal=wx.showModal;
+  let confirm;
+  ws.send=(type,payload)=>{sent.push(payload);return Promise.resolve();};
+  wx.showModal=options=>{confirm=options.success;};
+  try {
+    page.applyState(state);
+    page.onReveal();
+    page.applyState({...state,game:{...state.game,turnId:'bid2'}});
+    confirm({confirm:true});
+    assert.equal(sent.length,0);
+  } finally { ws.send=original; wx.showModal=modal; }
+});

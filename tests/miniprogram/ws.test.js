@@ -123,7 +123,10 @@ test('onMessage 订阅者能收到 state，且 latestState 同步更新', async 
   const unsubscribe = ws.onMessage((message) => seen.push(message.type));
   pushMessage({ type: 'state', seq: null, payload: { roomId: '777777', phase: 'playing' } });
   unsubscribe();
+  const receivedAfter = Date.now();
   pushMessage({ type: 'state', seq: null, payload: { roomId: '777777', phase: 'finished' } });
+  assert.ok(ws.getLatestStateReceivedAt() >= receivedAfter);
+  assert.ok(ws.getLatestStateReceivedAt() <= Date.now());
 
   assert.deepEqual(seen, ['state'], '取消订阅后不再收到通知');
   assert.equal(ws.getLatestState().phase, 'finished', 'latestState 始终跟随最新 state');
@@ -141,6 +144,7 @@ test('断线重连成功后自动用 token 恢复座位，空昵称不发送 nic
   fake.task.handlers.close();
   await assert.rejects(pending, /连接已断开/);
   assert.equal(ws.getLatestState(), null);
+  assert.equal(ws.getLatestStateReceivedAt(), null);
   assert.equal(ws.isConnected(), false);
 
   // 等待自动重连（首次重连延迟 1s）

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import secrets
 import time
 import uuid
@@ -15,6 +16,9 @@ from typing import Any
 from fastapi import WebSocket
 
 from .games import bomb, truth, werewolf, doudizhu
+
+logger = logging.getLogger(__name__)
+TIMER_POLL_SECONDS = 0.2
 
 MAX_PLAYERS = 9
 WEREWOLF_MAX_ROOM_PLAYERS = werewolf.MAX_ROLE_PLAYERS
@@ -207,6 +211,36 @@ class RoomManager:
         ]
         for room_id in stale:
             self._rooms.pop(room_id, None)
+
+    async def _expire_doudizhu_locked(self, room: Room) -> bool:
+        if room.game_type != "doudizhu" or room.phase != "playing" or not room.game:
+            return False
+        # 全员离线且尚未叫地主时暂停自动重发，避免无限空桌循环。
+        if room.game["stage"] == "bidding" and not any(p.online for p in room.players):
+            return False
+        phase = doudizhu.expire_turn(room.game, room.player_ids())
+        if phase is None:
+            return False
+        room.phase = phase
+        if any(p.online for p in room.players):
+            room.updated_at = time.time()
+        await self._broadcast_state(room)
+        return True
+
+    async def tick_timers(self) -> None:
+        """统一在房间锁下处理到期动作；与手动消息线性化，避免重复出牌/结算。"""
+        async with self._lock:
+            self._cleanup_idle_rooms()
+            for room in list(self._rooms.values()):
+                try:
+                    await self._expire_doudizhu_locked(room)
+                except Exception:
+                    logger.exception("斗地主房间 %s 超时动作异常", room.room_id)
+
+    async def run_timers(self) -> None:
+        while True:
+            await asyncio.sleep(TIMER_POLL_SECONDS)
+            await self.tick_timers()
 
     # ---------- 房间操作 ----------
 
@@ -444,6 +478,11 @@ class RoomManager:
     ) -> None:
         async with self._lock:
             room, player = self._session(websocket)
+            if room.game_type == "doudizhu" and room.phase == "playing":
+                advanced = await self._expire_doudizhu_locked(room)
+                if isinstance(action, str) and action in doudizhu.TIMED_ACTIONS:
+                    if advanced or ("turnId" in payload and payload["turnId"] != room.game.get("turnId")):
+                        raise RoomError("STALE_TURN", "本回合已结束，请操作最新回合")
             if room.game_type == "werewolf" and action == "round.reset":
                 if player.player_id != room.host_id:
                     raise RoomError("NOT_HOST", "只有房主可以重新配置身份")

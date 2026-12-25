@@ -8,3 +8,7 @@
 .buttons button { flex:1; }
 .challenge-row { padding:12rpx 0; line-height:1.5; }
 .player-row { align-items:center; gap:12rpx; flex-wrap:wrap; }
+
+.timer-row { display:flex; align-items:center; justify-content:space-between; gap:16rpx; padding:12rpx 0; color:#68717d; }
+.timer-seconds { font-size:44rpx; font-weight:600; color:#285dcc; font-variant-numeric:tabular-nums; }
+.timer-urgent { color:#c3313f; }
