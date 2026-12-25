@@ -8,7 +8,7 @@ from . import board_common as common, pikafish
 from .board_common import GameError
 
 ROWS, COLS = 10, 9
-TIMED_ACTIONS = {"move", "resign"}
+TIMED_ACTIONS = {"move", "resign"} | common.AGREEMENT_ACTIONS
 PREFIX = {"red": "r", "black": "b"}
 AI_LEVELS = ("normal", "hard", "inferno", "master")
 DEFAULT_AI_LEVEL = "normal"
@@ -219,6 +219,8 @@ def encode(move):
 
 
 def apply_action(game, player_ids, player_id, action, payload):
+    if action in common.AGREEMENT_ACTIONS:
+        return common.negotiate(game, player_id, action, payload)
     if action == "resign":
         return common.resign(game, player_id)
     if action != "move":
@@ -230,6 +232,7 @@ def apply_action(game, player_ids, player_id, action, payload):
     board, side = game["board"], game["currentSide"]
     if not legal_move(board,side,r,c,tr,tc):
         raise GameError("ILLEGAL_MOVE", "不符合走棋规则，或走后己方将帅被将军")
+    common.before_move(game)
     piece, captured = board[r][c], board[tr][tc]
     game["board"] = moved(board,r,c,tr,tc)
     game["lastMove"] = {**encode((r,c,tr,tc)), "piece":piece,"captured":captured}

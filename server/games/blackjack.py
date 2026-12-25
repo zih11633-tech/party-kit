@@ -222,6 +222,37 @@ def apply_action(game, player_ids, player_id, action, payload):
     return game["phase"]
 
 
+def ai_player_action(hand, dealer_up):
+    """基于公开明牌与自身牌组的休闲启发式策略。仅在规则允许时分牌/加倍。"""
+    cards = hand["cards"]
+    rs = [rank(c) for c in cards]
+    value = points(cards)
+    hard_total = sum(min(r, 10) for r in rs)
+    soft = value != hard_total
+    up = min(rank(dealer_up), 10)
+    if up == 1: up = 11
+    allowed = hand_actions({}, hand)
+    if "split" in allowed and (rs[0] in (1, 8) or
+                                (rs[0] in (2,3,7) and 2 <= up <= 7) or
+                                (rs[0] == 6 and 2 <= up <= 6) or
+                                (rs[0] == 9 and up in (2,3,4,5,6,8,9))):
+        return "split"
+    if soft:
+        if "double" in allowed and ((value in (13,14) and up in (5,6)) or
+                                    (value in (15,16) and 4 <= up <= 6) or
+                                    (value in (17,18) and 3 <= up <= 6)):
+            return "double"
+        return "stand" if value >= 19 or (value == 18 and up <= 8) else "hit"
+    if "double" in allowed and ((value == 9 and 3 <= up <= 6) or
+                                (value == 10 and up <= 9) or (value == 11 and up <= 10)):
+        return "double"
+    if "surrender" in allowed and (value == 16 and up in (9,10,11) or value == 15 and up == 10):
+        return "surrender"
+    if value >= 17 or 13 <= value <= 16 and up <= 6 or value == 12 and 4 <= up <= 6:
+        return "stand"
+    return "hit"
+
+
 def expire_turn(game, player_ids, now=None):
     now = now_ms() if now is None else now
     if game["deadlineAt"] is None or now < game["deadlineAt"]:
@@ -232,11 +263,7 @@ def expire_turn(game, player_ids, now=None):
     elif p in game.get("botIds", []) or p in game.get("offlineAutoIds", []):
         # 闲家只使用自己的当前手牌和公开的庄家明牌，不读取庄家暗牌或牌堆。
         hand = game["hands"][p][game["currentHandIndex"]]
-        value = points(hand["cards"])
-        up = min(rank(game["dealerCards"][0]), 10)
-        if up == 1:
-            up = 11
-        action = "hit" if value < 12 or (value < 17 and (up >= 7 or value == 12 and up < 4)) else "stand"
+        action = ai_player_action(hand, game["dealerCards"][0])
     else:
         action = "stand"
     turn = game["turnId"]

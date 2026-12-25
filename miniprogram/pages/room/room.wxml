@@ -21,6 +21,7 @@
           <text wx:if="{{item.playerId === myPlayerId}}" class="badge badge-me">我</text>
         </view>
         <view class="player-details">
+          <text wx:if="{{isHost && !inGame && !item.isHost && !item.bot}}" data-id="{{item.playerId}}" bindtap="onManagePlayer" class="manage-player">管理</text>
           <text wx:if="{{showCardScores}}" class="player-score">{{item.cardScore}} 分</text>
           <view class="player-status {{item.online ? (item.ready ? 'status-ready' : '') : 'status-offline'}}">
             {{item.online ? (item.ready ? '已准备' : '未准备') : '离线'}}
@@ -30,6 +31,22 @@
     </view>
   </view>
 
+  <view class="panel">
+    <picker wx:if="{{isHost}}" range="{{gameChoices}}" range-key="label" bindchange="onSwitchGame" disabled="{{managementSending}}">
+      <view class="mode-row"><text>切换房间玩法</text><text class="manage-player">选择 ›</text></view>
+    </picker>
+    <view class="mode-row" bindtap="onHistoryToggle"><text>房间战绩</text><text>{{historyOpen ? '收起' : '查看'}} ›</text></view>
+    <block wx:if="{{historyOpen}}">
+      <view wx:for="{{roomStats}}" wx:key="kind" class="hint">{{item.name}}：{{item.rounds}} 局</view>
+      <view class="hint">独立积分 · 斗地主 / 21 点 / 虚实牌局</view>
+      <view wx:for="{{scoreRows}}" wx:key="playerId" class="history-row"><view class="player-row"><text>{{item.nickname}}</text><text>{{item.scores[0].value}} / {{item.scores[1].value}} / {{item.scores[2].value}}</text></view><view wx:if="{{item.statText}}" class="hint">{{item.statText}}</view></view>
+      <view wx:if="{{!roundHistory.length}}" class="hint">暂无已完成对局</view>
+      <view wx:for="{{roundHistory}}" wx:key="id" class="history-row">
+        <view>{{item.name}} · 第 {{item.round}} 局 · {{item.resultText}}</view>
+        <view class="hint">{{item.playerText}}</view>
+      </view>
+    </block>
+  </view>
   <view wx:if="{{aiSeatGame}}" class="panel">
     <view class="panel-title">牌桌座位</view>
     <view class="mode-row"><text>{{humanCount}} 真人 + {{botCount}} AI</text><text>共 {{players.length}} / {{maxPlayers}} 席</text></view>
@@ -59,6 +76,10 @@
   </view>
   <view wx:if="{{gameType === 'doudizhu'}}" class="panel">
     <view>三人牌桌 · 可邀请好友或 AI 补位</view>
+    <view wx:if="{{isHost && !inGame}}" class="mode-row">
+      <text>AI 难度</text>
+      <view wx:for="{{ddLevels}}" wx:key="*this" class="mode-chip {{doudizhuAILevel === item ? 'mode-active' : ''}}" data-level="{{item}}" bindtap="onDoudizhuLevel">{{item === 'normal' ? '普通' : item === 'hard' ? '困难' : '炼狱'}}</view>
+    </view>
     <view wx:if="{{isHost && !inGame}}" class="mode-row">
       <text>真心话大冒险联动</text>
       <switch checked="{{doudizhuTruthDare}}" bindchange="onDoudizhuTruthToggle" />
@@ -159,6 +180,10 @@
     <view class="setup-error" wx:if="{{roleError}}">{{roleError}}</view>
   </view>
 
+  <view wx:if="{{isHost && !inGame && gameType !== 'truth'}}" class="panel preset-row">
+    <button size="mini" bindtap="onSavePreset">保存常用设置</button>
+    <button size="mini" bindtap="onLoadPreset">读取常用设置</button>
+  </view>
   <view class="actions">
     <button wx:if="{{inGame || phase === 'finished'}}" class="btn btn-primary" bindtap="onBackToGame">{{inGame ? '进入游戏' : '查看结算'}}</button>
     <button

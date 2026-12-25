@@ -100,12 +100,20 @@ async def _dispatch(
                 "type": "room.leave.ack", "seq": seq,
                 "payload": {"roomId": payload.get("roomId")}, "ts": now_ms(),
             })
+    elif message_type == "room.switch":
+        await rooms.switch_game(websocket, payload, seq)
+    elif message_type == "room.kick":
+        await rooms.manage_player(websocket, payload, seq)
+    elif message_type == "room.transfer":
+        await rooms.manage_player(websocket, payload, seq, transfer=True)
     elif message_type == "room.configure":
         await rooms.configure_room(websocket, payload, seq)
     elif message_type == "player.ready":
         await rooms.set_ready(websocket, payload.get("ready"), seq)
     elif message_type == "game.start":
         await rooms.start_game(websocket, payload, seq)
+    elif message_type == "game.hint":
+        await rooms.game_hint(websocket, payload, seq)
     elif message_type == "game.action":
         await rooms.game_action(websocket, payload.get("action"), payload, seq)
     else:

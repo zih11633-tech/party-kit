@@ -119,6 +119,14 @@ Page({
   },
 
   applyState(state) {
+    if (state.gameType && state.gameType !== 'bomb') {
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        this.setData({sending:true});
+        this.onBackTap();
+      }
+      return;
+    }
     const game = state.game || {};
     const myPlayerId = state.you.playerId;
     const players = state.players || [];

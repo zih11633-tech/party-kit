@@ -525,7 +525,7 @@ test('斗地主房主可在开局前开启联动', () => {
   try {
     page.onDoudizhuTruthToggle({detail:{value:true}});
     page.onStartTap();
-    assert.deepEqual(payload,{truthDare:true});
+    assert.deepEqual(payload,{truthDare:true,aiLevel:'hard'});
   } finally { ws.send=original; }
 });
 
@@ -687,7 +687,7 @@ test('斗地主房主单人开启 AI 补位后即可开局，默认仍需三人'
   const original=ws.send;
   let payload;
   ws.send=(type,p)=>{payload=p;return Promise.resolve();};
-  try {page.onStartTap();assert.deepEqual(payload,{truthDare:false,fillBots:true});}
+  try {page.onStartTap();assert.deepEqual(payload,{truthDare:false,aiLevel:'hard',fillBots:true});}
   finally {ws.send=original;}
 });
 

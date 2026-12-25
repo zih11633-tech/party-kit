@@ -30,6 +30,10 @@
 | `room.join` | `{ "roomId": "482913", "nickname": "小红" }` | 加入等待房间；牌类/棋类在 `finished` 且有 AI 座位时也可加入并替换 AI |
 | `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位；`nickname` 可省略或传空串（保留原昵称），传非空则更新昵称 |
 | `room.leave` | `{"roomId":"482913","token":"..."}`（旧客户端 `{}` 仍可用） | 定向主动退出；广播最新成员并返回 `room.leave.ack`（同 seq）；幂等，凭证已失效时不修改其他座位。房主转移，无人关闭。旧空 payload 仅广播，如需确认可传 `{"ack":true}` |
+| `room.switch` | `{"gameType":"doudizhu","cancelCurrent":false}` | 房主切换玩法；当前局未结束须明确 `cancelCurrent:true`；保留房号、真人及 token，撤掉 AI 并重新准备。人数不符时拒绝且不改变原房间 |
+| `room.transfer` | `{"playerId":"p_..."}` | 等待/结算时房主转让给其他在线真人 |
+| `room.kick` | `{"playerId":"p_..."}` | 等待/结算时移出其他真人（含离线席位）；目标收到定向 `room.removed`（房号与玩家 ID），原 token 失效 |
+| `game.hint` | `{"turnId":"..."}` | 斗地主手动出牌者请求建议，私发同 seq 的 `game.hint`（房号、回合 ID、action/cards）；不广播、不自动出牌 |
 | `room.configure` | `{"maxPlayers":8}` 或 `{"botCount":2}` | 等待/结算阶段，21 点房主可调整 1～12 座上限（含真人与 AI）；斗地主、21 点、虚实牌局房主可设置 AI 座位数。成功广播 state，禁止游戏中更改 |
 | `player.ready` | `{ "ready": true }` | 非房主设置准备状态（仅 `waiting` 阶段） |
 | `game.start` | `{}` 或 `{ "low": 1, "high": 100 }` / `{ "boardSize": 6 }` / `{ "category": "family" }` | 房主开始游戏；`waiting` 或 `finished` 阶段可调用（即“再来一局”）；真心话可传 `category` 切换题库分类；各玩法参数见下文 |
@@ -378,3 +382,14 @@
 - `stage:cards|between|finished`。每小轮获胜者得 +败方人数，败方各扣 1 分。信誉模式初始 3 信誉，败方扣 1，归零淘汰；心跳模式初始 5 信誉，每次失败扣 1 或 2，双倍概率由 25% 起随玩家此前失败次数增加 15 个百分点，最高 75%；最后剩一人结束。积分模式固定五小轮、最高分获胜（允许并列）。小轮间展示结算约 4.5 秒后重发；`lastResult` 仅公开质疑涉及的牌及结果（revealedCards 带点数、花色/大小王）。
 - `deadlineAt/serverNow` 是同一服务端单调时钟毫秒值，客户端按差值展示；`turnId` 校验过期操作。超时服务端自动托管并按照公开信息与自身手牌决策，机器人约 0.9 秒操作；`{action:"auto.cancel"}` 恢复真人控制。三个 AI 档位为逐渐增强的启发式策略，不使用其他玩家暗牌。
 - 房主可在 playing/finished 随时 `{action:"challenge.toggle",enabled:true|false}`；整局最终败方真人可在 finished 启用时 `{action:"challenge.choose",kind:"truth"|"dare"|"skip"}`，复用内置题库，禁止重复抽题，AI 不抽题，联动不改变积分。中途退出取消未结束局，保留已结算积分，机器人移除；意外断线座位与手牌保留 60 秒，临时 AI 接管，token 重连恢复手动。
+
+
+## 同房切换和战绩
+
+- `gameEpoch` 每次切换玩法加一。客户端在 game.start / game.action 带当前 gameEpoch，旧玩法延迟消息返回 STALE_GAME；兼容未传字段的旧客户端。
+- 房主切换前确认是否取消未完成局；无论是否结算均保留原房号、真人、token、各玩法已结算历史；所有机器人移除，剩余真人重新准备。目标玩法容量不够时拒绝，不踢人。21 点上限自动扩至所需真人数（最多12），幸运轮盘是本地单人工具，不属于联机房间。
+- `scoresByGame` 包含斗地主、21 点、虚实牌局各自娱乐积分；切回原玩法加载独立积分和局数。退出或被踢的玩家积分和当前成员统计不转给新人。历史快照保留当时的昵称及已结算分差。
+- `roomRounds` 为按玩法统计的已完成局数；`playerStats`（按玩法/玩家）提供参与局数、胜局数，适用于数字炸弹、棋类和牌类，21 点净分为正计作胜局。狼人只记录场次和公开阵营结果，不通过战绩暴露玩家身份。真心话大冒险无胜负，不计入已完成比赛；不记录答题内容。最近 30 局结算摘要为 `roundHistory`，不含暗牌、隐藏身份或私密挑战。
+- 房间配置 `gameConfig` 保留各玩法上次有效开局配置（狼人配置只发房主）；牌类同时使用 `cardConfig`。常用设置亦可于客户端主动保存到本机/读取，不自动改变 AI 座位数。房间关闭或服务端重启，内存战绩清空。
+- 斗地主 `game.start {aiLevel:"normal"|"hard"|"inferno"}`，默认 hard，重开继承。策略在自身手牌、公开身份/牌数/上手基础上按难度启发式选牌（炼狱增加有限二步评估）。提示不提交出牌。
+- 棋类真人在线的进行中对局支持 `game.action {action:"chess.undo"|"chess.draw",turnId}` 申请；另一方用 `{action:"chess.reply",turnId,offerId,accept:true|false}` 回应。悔棋仅撤销上一手，恢复旧棋面及走棋方并刷新 turnId，同时恢复象棋重复局面计数。落子、断线、结算会使未回应申请失效；AI 对战暂不开放协商。游戏快照 `agreement` 公开申请，`canUndo` 表示有可撤销的上一步，不暴露内部备份。

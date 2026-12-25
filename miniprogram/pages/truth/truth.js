@@ -113,6 +113,14 @@ Page({
   },
 
   applyState(state) {
+    if (state.gameType && state.gameType !== 'truth') {
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        this.setData({sending:true});
+        this.onBackTap();
+      }
+      return;
+    }
     const game = state.game || {};
     const players = state.players || [];
     const rawCurrent = game.current || null;

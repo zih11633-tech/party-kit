@@ -142,3 +142,7 @@
 
 .bot-controls{display:flex;gap:16rpx;margin:16rpx 0;}
 .bot-controls button{flex:1;margin:0;}
+
+.manage-player { color:#2f6bff; font-size:25rpx; padding:10rpx; }
+.history-row { border-top:1px solid #edf0f4; padding:14rpx 0; font-size:26rpx; }
+.preset-row { display:flex; gap:12rpx; justify-content:space-between; }

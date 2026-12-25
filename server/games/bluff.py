@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+from math import comb
 import time
 import uuid
 
@@ -220,24 +221,41 @@ def _ai_choice(view, actor, level):
     legal = [c for c in hand if c["pattern"] in (target, WILD)]
     other = [c for c in hand if c not in legal]
     if last:
-        bluff_rate = 0.5
-        if level == "inferno":
-            stat = view["stats"][last["playerId"]]
-            bluff_rate = (stat["bluffs"] + 1) / (stat["revealed"] + 2)
-        pressure = (0.25 if level == "normal" else 0.15 + 0.11 * last["count"] + 0.03 * len(legal))
-        if level == "inferno":
-            pressure += 0.35 * (bluff_rate - 0.5)
-        if view["finalChoice"]:
-            pressure = max(pressure, 0.65 if level != "normal" else 0.4)
-        if random.random() < min(0.9, pressure):
+        stat = view["stats"][last["playerId"]]
+        bluff_rate = (stat["bluffs"] + 1) / (stat["revealed"] + 2)
+        if level == "normal":
+            pressure = 0.4 if view["finalChoice"] else 0.25
+        else:
+            # 两副精选牌中共 12 张目标/百搭牌。只扣除自己的已知牌，
+            # 结合声称数量与公开翻牌统计估计可信度，不查看对方暗牌。
+            unknown = max(1, 36 - len(hand))
+            plausible = max(0, min(unknown, 12 - len(legal)))
+            n = last["count"]
+            random_truth = comb(plausible, n) / comb(unknown, n) if plausible >= n and unknown >= n else 0
+            pressure = 0.12 + 0.48 * (1 - random_truth)
+            if level == "inferno":
+                pressure += 0.38 * (bluff_rate - 0.5)
+                if plausible < n: pressure = 1.0
+            if view["finalChoice"]:
+                pressure = max(pressure, 0.70 if level == "inferno" else 0.62)
+        if random.random() < max(0, min(1, pressure)):
             return "challenge", {}
         if view["finalChoice"]:
             return "accept", {}
     n = min(3, len(hand))
-    if legal and (not other or random.random() < (0.55 if level == "normal" else 0.76)):
-        chosen = random.sample(legal, random.randint(1, min(3, len(legal))))
+    if level == "normal":
+        if legal and (not other or random.random() < 0.55):
+            chosen = random.sample(legal, random.randint(1, min(3, len(legal))))
+        else:
+            chosen = random.sample(hand, random.randint(1, n))
+    elif len(legal) == len(hand) and len(hand) <= 3:
+        chosen = hand
+    elif legal and random.random() < (0.8 if level == "inferno" else 0.70):
+        # 保留百搭牌应对后续压力，优先出真实目标牌，能安全多出则减少手牌。
+        chosen = sorted(legal, key=lambda c: (c["pattern"] == WILD, c["id"]))[:min(3, len(legal))]
     else:
-        chosen = random.sample(hand, random.randint(1, n))
+        # 没有真牌时，声称较少张数更可信；偶尔混合出牌，避免固定模式被识破。
+        chosen = random.sample(other or hand, min(len(other or hand), 1 if level == "inferno" else random.randint(1, n)))
     return "play", {"cards": [c["id"] for c in chosen]}
 
 

@@ -36,6 +36,21 @@ function notify(message) {
 
 function handleMessage(message) {
   if (!message || typeof message !== 'object') return;
+  if (message.type === 'room.removed') {
+    const app = typeof getApp === 'function' ? getApp() : null;
+    const session = app && app.globalData && app.globalData.session || wx.getStorageSync('party_session');
+    const p = message.payload || {};
+    if (session && session.roomId === p.roomId && session.playerId === p.playerId) {
+      if (app && typeof app.clearSession === 'function') app.clearSession();
+      else wx.removeStorageSync('party_session');
+      clearLatestState();
+      // 不触发退出请求或旧 token 重连。
+      close();
+      wx.reLaunch({url:'/pages/lobby/lobby'});
+      wx.showToast({title:'你已被房主移出房间',icon:'none'});
+    }
+    return;
+  }
   if (message.type === 'state') {
     latestState = message.payload;
     latestStateReceivedAt = Date.now();
@@ -163,11 +178,17 @@ function connect(url) {
   return openPromise;
 }
 
+function gamePayload(type, payload) {
+  if ((type === 'game.action' || type === 'game.start') && latestState && Number.isInteger(latestState.gameEpoch)) {
+    return {...payload, gameEpoch:latestState.gameEpoch};
+  }
+  return payload || {};
+}
 function send(type, payload) {
   if (!connected || !socketTask) {
     return Promise.reject(new Error('尚未连接服务器'));
   }
-  const message = { type, seq: nextSeq(), payload: payload || {}, ts: Date.now() };
+  const message = { type, seq: nextSeq(), payload: gamePayload(type, payload), ts: Date.now() };
   return new Promise((resolve, reject) => {
     socketTask.send({
       data: JSON.stringify(message),
@@ -229,7 +250,7 @@ function request(type, payload, options) {
       return;
     }
     socketTask.send({
-      data: JSON.stringify({ type, seq: mySeq, payload: payload || {}, ts: Date.now() }),
+      data: JSON.stringify({ type, seq: mySeq, payload: gamePayload(type, payload), ts: Date.now() }),
       fail: (error) => {
         if (done) return;
         done = true;

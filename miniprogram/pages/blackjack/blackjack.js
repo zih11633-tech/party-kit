@@ -61,6 +61,14 @@ Page({
     if(secondsLeft!==this.data.secondsLeft || clockExpired!==this.data.clockExpired)this.setData({secondsLeft,clockExpired});
   },
   applyState(state,receivedAt=Date.now()){
+    if (state.gameType && state.gameType !== 'blackjack') {
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        this.setData({sending:true});
+        this.onBackTap();
+      }
+      return;
+    }
     if(state.gameType!=='blackjack')return;
     if(state.phase==='waiting'){
       this.cleanup();

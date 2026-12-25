@@ -18,7 +18,7 @@ function cardView(id, selected = false) {
 }
 
 Page({
-  data: { turnId: null, secondsLeft: null, clockExpired: false, autoActive: false, currentAuto: false, lastAutoText: '', round: 1, baseScore: 1, multiplier: 1, multiplierText: '', stageName: '', candidateName: '', revealedName: '', revealedHand: [], canDouble: false, myDouble: 0, springText: '', truthDare: false, challenges: [], canChooseChallenge: false, hand: [], selectedIds: [], players: [], bottom: [], lastCards: [], stage: '', phase: '', isMyTurn: false, isHost: false, sending: false, highBid: 0, canPass: false, turnName: '', lastName: '', winnerText: '' },
+  data: { sortMode:'asc', hintLoading:false, aiLevelLabel:'', turnId: null, secondsLeft: null, clockExpired: false, autoActive: false, currentAuto: false, lastAutoText: '', round: 1, baseScore: 1, multiplier: 1, multiplierText: '', stageName: '', candidateName: '', revealedName: '', revealedHand: [], canDouble: false, myDouble: 0, springText: '', truthDare: false, challenges: [], canChooseChallenge: false, hand: [], selectedIds: [], players: [], bottom: [], lastCards: [], stage: '', phase: '', isMyTurn: false, isHost: false, sending: false, highBid: 0, canPass: false, turnName: '', lastName: '', winnerText: '' },
 
   onLoad(options) {
     this.roomId = (options && options.roomId) || '';
@@ -123,6 +123,14 @@ Page({
   },
 
   applyState(state, receivedAt = Date.now()) {
+    if (state.gameType && state.gameType !== 'doudizhu') {
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        this.setData({sending:true});
+        this.onBackTap();
+      }
+      return;
+    }
     if (state.gameType !== 'doudizhu') return;
     if (state.phase === 'waiting') {
       this.localDeadline = null;
@@ -160,14 +168,14 @@ Page({
     });
     const name = id => (players.find(p => p.playerId === id) || {}).nickname || '';
     const isMyTurn = state.phase === 'playing' && g.currentPlayerId === me;
-    const hand = g.myHand || [];
+    const hand = (g.myHand || []).slice().sort((a,b)=>this.data.sortMode==='desc'?b-a:a-b);
     const selectedIds = isMyTurn && g.stage === 'cards' && !autoActive && turnId === previousTurnId ? this.data.selectedIds.filter(id => hand.includes(id)) : [];
     const challenges = (g.challenges || []).map(c => ({ ...c, name: name(c.playerId) }));
     const event = g.lastAutoAction;
     const actionName = event && (event.action === 'bid' && event.bid ? 'AI 叫地主' :
       event.action === 'rob' && event.rob ? 'AI 抢地主' : AUTO_ACTION_NAMES[event.action]);
     const lastAutoText = event ? (event.playerIds || []).map(name).join('、') + ' · ' + (actionName || '自动操作') : '';
-    this.setData({ turnId, autoActive, currentAuto: autoPlayers.includes(g.currentPlayerId), lastAutoText, hand: hand.map(id => cardView(id, selectedIds.includes(id))), selectedIds, players, bottom: (g.bottom || []).map(id => cardView(id)),
+    this.setData({ turnId, aiLevelLabel:({normal:'普通',hard:'困难',inferno:'炼狱'})[g.aiLevel]||'困难', autoActive, currentAuto: autoPlayers.includes(g.currentPlayerId), lastAutoText, hand: hand.map(id => cardView(id, selectedIds.includes(id))), selectedIds, players, bottom: (g.bottom || []).map(id => cardView(id)),
       lastCards: g.lastPlay ? g.lastPlay.cards.map(id => cardView(id)) : [],
       stage: g.stage, stageName: STAGE_NAMES[g.stage] || '', phase: state.phase, isMyTurn, isHost: state.you.isHost, sending: false, highBid: Math.max(0, ...(g.bids || []).map(b => b.bid)),
       canPass: g.stage === 'cards' && !!g.lastPlay, turnName: name(g.currentPlayerId), lastName: g.lastPlay ? name(g.lastPlay.playerId) : '',
@@ -184,6 +192,24 @@ Page({
     this.refreshClock();
   },
 
+  onSortTap() {
+    const sortMode=this.data.sortMode==='asc'?'desc':'asc';
+    const hand=this.data.hand.slice().sort((a,b)=>sortMode==='desc'?b.id-a.id:a.id-b.id);
+    this.setData({sortMode,hand});
+  },
+  async onHintTap() {
+    if(!this.data.isMyTurn || this.data.stage!=='cards' || this.data.autoActive || !this.canTimedAct() || this.data.hintLoading)return;
+    const turnId=this.data.turnId;
+    this.setData({hintLoading:true});
+    try {
+      const hint=await ws.request('game.hint',{turnId},{expectRoomId:this.roomId,responseType:'game.hint'});
+      if(!hint || hint.turnId!==this.data.turnId || this.data.phase!=='playing' || !this.data.isMyTurn || this.data.autoActive || !this.canTimedAct())return;
+      const selectedIds=hint.action==='play'?(hint.cards||[]).filter(id=>this.data.hand.some(c=>c.id===id)):[];
+      this.setData({selectedIds,hand:this.data.hand.map(c=>({...c,selected:selectedIds.includes(c.id)}))});
+      if(hint.action==='pass')wx.showToast({title:'建议不出，等待下一轮',icon:'none'});
+    } catch(error){showLocalError(error,'获取提示失败');}
+    finally{this.setData({hintLoading:false});}
+  },
   onCardTap(e) {
     if (!this.data.isMyTurn || this.data.stage !== 'cards' || this.data.autoActive || !this.canTimedAct()) return;
     const id = Number(e.currentTarget.dataset.id);

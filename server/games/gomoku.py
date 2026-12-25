@@ -7,7 +7,7 @@ from . import board_common as common
 from .board_common import GameError
 
 SIZE = 15
-TIMED_ACTIONS = {"place", "resign"}
+TIMED_ACTIONS = {"place", "resign"} | common.AGREEMENT_ACTIONS
 DIRECTIONS = ((0, 1), (1, 0), (1, 1), (1, -1))
 
 
@@ -41,6 +41,8 @@ def win_line(board, row, col, side):
 
 
 def apply_action(game, player_ids, player_id, action, payload):
+    if action in common.AGREEMENT_ACTIONS:
+        return common.negotiate(game, player_id, action, payload)
     if action == "resign":
         return common.resign(game, player_id)
     if action != "place":
@@ -53,6 +55,7 @@ def apply_action(game, player_ids, player_id, action, payload):
     if board[row][col] is not None:
         raise GameError("OCCUPIED", "此处已有棋子")
     side = game["currentSide"]
+    common.before_move(game)
     board[row][col] = side
     game["lastMove"] = {"row": row, "col": col}
     game["moveCount"] += 1

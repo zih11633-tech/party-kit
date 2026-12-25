@@ -183,3 +183,19 @@ test('room.leave 只接受指定房间、seq 和类型的确认，普通广播�
   pushMessage({type:'room.leave.ack',seq,payload:{roomId:'111111'}});
   assert.deepEqual(await req,{roomId:'111111'});
 });
+
+test('旧玩法动作携带当前游戏代号，定向踢人清除对应座位且不重连', async()=>{
+  pushMessage({type:'state',seq:null,payload:{roomId:'111111',gameEpoch:3}});
+  await ws.send('game.action',{action:'guess',number:5});
+  assert.equal(lastSent().payload.gameEpoch,3);
+  fake.storage.party_session={roomId:'111111',playerId:'p_x',token:'tok'};
+  const launches=[]; fake.wx.reLaunch=o=>launches.push(o.url);
+  pushMessage({type:'room.removed',payload:{roomId:'111111',playerId:'different'}});
+  assert.equal(fake.storage.party_session.token,'tok');
+  pushMessage({type:'room.removed',payload:{roomId:'111111',playerId:'p_x'}});
+  assert.equal(fake.storage.party_session,undefined);
+  assert.equal(ws.isConnected(),false);
+  assert.equal(ws.getLatestState(),null);
+  assert.deepEqual(launches,['/pages/lobby/lobby']);
+  delete fake.wx.reLaunch;
+});

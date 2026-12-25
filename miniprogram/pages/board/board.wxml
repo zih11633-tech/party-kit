@@ -32,6 +32,17 @@
     <view class="level-chip {{nextAiLevel === 'inferno' ? 'level-active' : ''}}" data-level="inferno" bindtap="onXiangqiLevel">炼狱</view>
     <view class="level-chip {{nextAiLevel === 'master' ? 'level-active' : ''}} {{!masterAvailable ? 'level-unavailable' : ''}}" data-level="master" bindtap="onXiangqiLevel">宗师</view>
   </view>
+  <view wx:if="{{humanAgreement}}" class="panel">
+    <view wx:if="{{agreement}}">{{agreementMine ? '等待对方回应：' : '对方请求：'}}{{agreementText}}</view>
+    <view wx:if="{{agreement && !agreementMine}}" class="actions">
+      <button size="mini" data-accept="yes" bindtap="onAgreementReply" disabled="{{sending}}">同意</button>
+      <button size="mini" data-accept="no" bindtap="onAgreementReply" disabled="{{sending}}">拒绝</button>
+    </view>
+    <view wx:if="{{!agreement}}" class="actions">
+      <button size="mini" data-kind="undo" bindtap="onAgreement" disabled="{{!canUndo || sending}}">申请悔棋</button>
+      <button size="mini" data-kind="draw" bindtap="onAgreement" disabled="{{sending}}">求和</button>
+    </view>
+  </view>
   <view class="actions">
     <button wx:if="{{phase === 'playing'}}" class="btn btn-secondary" disabled="{{sending}}" bindtap="onResign">认输</button>
     <button wx:if="{{phase === 'finished' && isHost}}" class="btn btn-primary" disabled="{{sending}}" bindtap="onRestart">再来一局（交换先手）</button>

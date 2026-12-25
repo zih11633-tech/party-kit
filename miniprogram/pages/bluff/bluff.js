@@ -127,6 +127,14 @@ Page({
   },
 
   applyState(state, receivedAt = Date.now()) {
+    if (state.gameType && state.gameType !== 'bluff') {
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        this.setData({sending:true});
+        this.onBackTap();
+      }
+      return;
+    }
     if (state.gameType !== 'bluff') return;
     if (state.phase === 'waiting') {
       this.localDeadline=null;

@@ -142,6 +142,14 @@ Page({
   },
 
   applyState(state) {
+    if (state.gameType && state.gameType !== 'werewolf') {
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        this.setData({sending:true});
+        this.onBackTap();
+      }
+      return;
+    }
     if (state.phase === 'waiting') {
       this.timer = null;
       this.setData({ yourRoleName: '', yourRoleHint: '', roleView: [], voteView: [], sending: false });

@@ -11,7 +11,7 @@ const PIECES = {
 };
 const REASONS = {
   five:'五连获胜',board_full:'棋盘已满，和棋',resign:'认输',
-  checkmate:'将死',stalemate:'困毙',repetition:'三次重复局面，和棋',no_progress:'长时间无进展，和棋',
+  checkmate:'将死',stalemate:'困毙',repetition:'三次重复局面，和棋',no_progress:'长时间无进展，和棋',agreement:'双方同意和棋',
 };
 const position = (r,c) => r + ':' + c;
 
@@ -58,7 +58,11 @@ Page({
     else if(m.type==='ws.close')this.setData({myTurn:false,sending:false,turnLabel:'连接断开，正在重连…'});
   },
   applyState(state) {
-    if(!state || state.roomId!==this.roomId || !NAMES[state.gameType])return;
+    if(!state || state.roomId!==this.roomId)return;
+    if(!NAMES[state.gameType] || (this.gridType && this.gridType!==state.gameType)) {
+      if(!this.returned){this.returned=true;this.cleanup();this.onBackTap();}
+      return;
+    }
     if(state.phase==='waiting') {
       if(!this.returned){
         this.returned=true;
@@ -91,6 +95,11 @@ Page({
       resultLabel:playing?'':g.winnerId?(g.winnerId===me?'你赢了':name(g.winnerId)+' 获胜'):'和棋',
       resultReason:REASONS[g.resultReason]||'',checkLabel:playing&&g.checkSide?SIDE_NAMES[g.checkSide]+'被将军':'',
       moveCount:g.moveCount,
+      humanAgreement:playing && !(g.botIds||[]).length && (state.players||[]).every(p=>p.online!==false),
+      canUndo:!!g.canUndo, agreement:g.agreement||null,
+      agreementMine:!!g.agreement && g.agreement.from===me,
+      agreementText:g.agreement ? (g.agreement.kind==='undo'?'悔棋（撤回上一步）':'求和') : '',
+
       aiLevel:level,
       aiLevelLabel:AI_NAMES[level]||'',
       masterAvailable:state.gameType==='xiangqi'&&state.xiangqiMasterAvailable===true,
@@ -159,6 +168,18 @@ Page({
       if(!valid){wx.showToast({title:'此处不能走棋',icon:'none'});return;}
       this.submit('game.action',{action:'move',fromRow:s.row,fromCol:s.col,toRow:row,toCol:col,turnId});
     }
+  },
+  onAgreement(e) {
+    if(!this.data.humanAgreement || this.data.agreement || this.data.sending)return;
+    const kind=e.currentTarget.dataset.kind;
+    if(kind==='undo'&&!this.data.canUndo)return;
+    if(!['undo','draw'].includes(kind))return;
+    this.submit('game.action',{action:'chess.'+kind,turnId:this.data.turnId});
+  },
+  onAgreementReply(e) {
+    if(!this.data.humanAgreement || !this.data.agreement || this.data.agreementMine || this.data.sending)return;
+    this.submit('game.action',{action:'chess.reply',turnId:this.data.turnId,
+      offerId:this.data.agreement.id,accept:e.currentTarget.dataset.accept==='yes'});
   },
   onResign() {
     if(this.data.phase!=='playing'||this.data.sending)return;

@@ -1,6 +1,7 @@
 """两人棋类通用对局生命周期。服务端裁决，真人不限时，AI 独立计时。"""
 from __future__ import annotations
 
+import copy
 import time
 import uuid
 
@@ -37,6 +38,7 @@ def start(player_ids, host_id, colors, board, previous=None, bot_ids=None):
         "lastMove": None, "moveCount": 0,
         "round": previous.get("round", 0) + 1,
         "winnerId": None, "winnerSide": None, "resultReason": None,
+        "agreement": None, "_undo": None,
     }
     reset_turn(game)
     return game
@@ -69,6 +71,7 @@ def require_turn(game, player):
 
 
 def finish(game, side, reason):
+    game["agreement"] = None
     game.update(phase="finished", stage="finished", winnerSide=side,
                 winnerId=game["sides"].get(side), resultReason=reason,
                 currentSide=None, currentPlayerId=None)
@@ -88,6 +91,50 @@ def advance(game):
     reset_turn(game)
 
 
+AGREEMENT_ACTIONS = {"chess.undo", "chess.draw", "chess.reply"}
+
+
+def before_move(game):
+    game["agreement"] = None
+    if game.get("botIds") or game.get("offlineAutoIds"):
+        game["_undo"] = None
+        return
+    keys = ("board", "currentSide", "currentPlayerId", "lastMove", "moveCount",
+            "positions", "quietMoves", "checkSide", "winningLine")
+    game["_undo"] = {k: copy.deepcopy(game[k]) for k in keys if k in game}
+
+
+def negotiate(game, player, action, payload):
+    require_playing(game, player)
+    if payload.get("turnId") != game["turnId"]:
+        raise GameError("STALE_TURN", "棋局已经变化")
+    if game.get("botIds") or game.get("offlineAutoIds"):
+        raise GameError("HUMANS_ONLY", "悔棋及求和需双方真人在线同意")
+    offer = game.get("agreement")
+    if action == "chess.reply":
+        if not offer or payload.get("offerId") != offer["id"] or offer["from"] == player:
+            raise GameError("INVALID_OFFER", "没有可回应的对方请求")
+        if type(payload.get("accept")) is not bool:
+            raise GameError("INVALID_OFFER", "请选择同意或拒绝")
+        game["agreement"] = None
+        if payload["accept"]:
+            if offer["kind"] == "draw":
+                finish(game, None, "agreement")
+            elif game.get("_undo"):
+                saved = game.pop("_undo")
+                game.update(saved)
+                game["_undo"] = None
+                reset_turn(game)
+        return game["phase"]
+    if offer:
+        raise GameError("OFFER_PENDING", "请先处理当前请求")
+    if action == "chess.undo" and not game.get("_undo"):
+        raise GameError("NO_UNDO", "当前没有可撤回的一步棋")
+    game["agreement"] = {"id": uuid.uuid4().hex, "kind": "undo" if action == "chess.undo" else "draw",
+                         "from": player}
+    return game["phase"]
+
+
 def valid_pos(row, col, rows, cols):
     return type(row) is int and type(col) is int and 0 <= row < rows and 0 <= col < cols
 
@@ -99,7 +146,7 @@ def ai_due(game, now=None):
 
 
 def public(game):
-    return {key: game[key] for key in (
+    return {**{key: game[key] for key in (
         "board", "sides", "currentSide", "currentPlayerId", "botIds", "offlineAutoIds", "turnId",
         "deadlineAt", "lastMove", "moveCount", "round", "winnerId", "winnerSide", "resultReason"
-    )}
+    )}, "agreement": game.get("agreement"), "canUndo": bool(game.get("_undo"))}

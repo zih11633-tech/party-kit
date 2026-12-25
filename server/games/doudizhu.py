@@ -95,6 +95,9 @@ def start_game(player_ids, host_id, config=None, previous=None, bot_ids=None):
     config = config or {}
     previous = previous or {}
     enabled = linkage.validate_enabled(config.get("truthDare", previous.get("truthDare", False)))
+    level = config.get("aiLevel", previous.get("aiLevel", "hard"))
+    if level not in ("normal", "hard", "inferno"):
+        raise GameError("INVALID_CONFIG", "请选择普通、困难或炼狱")
     scores = previous.get("scores", {})
     bots = list(previous.get("botIds", []) if bot_ids is None else bot_ids)
     deck = list(range(54))
@@ -110,7 +113,7 @@ def start_game(player_ids, host_id, config=None, previous=None, bot_ids=None):
         "doubles": {}, "playCounts": {p: 0 for p in player_ids},
         "roundScores": {}, "spring": None, "revealedId": None,
         "candidateId": None, "callerId": None, "robQueue": [], "robs": [],
-        "truthDare": enabled, "challenges": {},
+        "truthDare": enabled, "aiLevel": level, "challenges": {},
         "autoPlayers": bots.copy(), "botIds": bots, "offlineAutoIds": [], "lastAutoAction": None,
     }
     reset_timer(game)
@@ -161,17 +164,18 @@ def expire_turn(game, player_ids, now=None):
         actors = [actor]
         if stage == "bidding":
             from .doudizhu_ai import choose_bid
-            bid = choose_bid(game["hands"][actor], len(game["bids"]) == 2) if actor in [*game["botIds"], *game.get("offlineAutoIds", [])] else 0
+            bid = choose_bid(game["hands"][actor], len(game["bids"]) == 2, game.get("aiLevel", "hard")) if actor in [*game["botIds"], *game.get("offlineAutoIds", [])] else 0
             action, payload = "bid", {"bid": bid}
         elif stage == "robbing":
             from .doudizhu_ai import choose_rob
-            rob = choose_rob(game["hands"][actor]) if actor in [*game["botIds"], *game.get("offlineAutoIds", [])] else False
+            rob = choose_rob(game["hands"][actor], game.get("aiLevel", "hard")) if actor in [*game["botIds"], *game.get("offlineAutoIds", [])] else False
             action, payload = "rob", {"rob": rob}
         elif stage == "cards":
             from .doudizhu_ai import choose_action
             if actor not in game["autoPlayers"] and actor not in game.get("offlineAutoIds", []):
                 game["autoPlayers"].append(actor)
-            action, payload = choose_action(game["hands"][actor], game["lastPlay"], actor, game["landlordId"])
+            action, payload = choose_action(game["hands"][actor], game["lastPlay"], actor, game["landlordId"],
+                                            level=game.get("aiLevel", "hard"), counts={p: len(h) for p,h in game["hands"].items()})
         else:
             return None
         phase = _apply_action(game, player_ids, actor, action, payload)
@@ -357,7 +361,7 @@ def _apply_action(game, player_ids, player_id, action, payload):
 def public_snapshot(game, phase, viewer_id=None, is_host=False):
     # 房主同样不能看到其他玩家手牌；底牌仅在地主确定后公开。
     return {
-        "stage": game["stage"], "currentPlayerId": game["currentPlayerId"],
+        "stage": game["stage"], "currentPlayerId": game["currentPlayerId"], "aiLevel": game.get("aiLevel", "hard"),
         "landlordId": game["landlordId"], "bids": game["bids"],
         "myHand": game["hands"].get(viewer_id, []),
         "handCounts": {p: len(cards) for p, cards in game["hands"].items()},

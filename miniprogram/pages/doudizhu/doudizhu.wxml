@@ -57,7 +57,11 @@
     </view>
   </view>
   <view class="panel">
-    <view class="field-label">我的手牌（{{hand.length}} 张）</view>
+    <view class="field-label">我的手牌（{{hand.length}} 张） · AI {{aiLevelLabel}}</view>
+    <view class="buttons">
+      <button size="mini" bindtap="onSortTap">{{sortMode === 'asc' ? '从大到小' : '从小到大'}}</button>
+      <button wx:if="{{stage === 'cards' && phase === 'playing'}}" size="mini" bindtap="onHintTap" disabled="{{!isMyTurn || autoActive || sending || clockExpired || hintLoading}}">提示</button>
+    </view>
     <view wx:if="{{phase === 'playing' && stage === 'cards' && autoActive}}" class="timer-row">
       <text>你已进入 AI 托管</text>
       <button size="mini" disabled="{{sending}}" bindtap="onCancelAuto">取消托管</button>
