@@ -889,3 +889,85 @@ test('斗地主和21点无 game 的等待房间展示已结算正负积分及局
     assert.equal(page.data.completedRounds,0);
   }
 });
+
+test('五子棋与中国象棋房间可邀请好友或开启单人AI，两人准备才可开始', () => {
+  for (const gameType of ['gomoku','xiangqi']) {
+    const page=instantiate(roomDef);page.onLoad({roomId:'123456'});
+    const s=makeState({gameType,you:{playerId:'p_host',isHost:true}});
+    s.players=s.players.slice(0,1);
+    page.applyState(s);
+    assert.equal(page.data.isBoardGame,true);
+    assert.equal(page.data.canStart,false);
+    page.onBoardAIToggle({detail:{value:true}});
+    assert.equal(page.data.canStart,true);
+    const original=ws.send, sent=[];
+    ws.send=(type,p)=>{sent.push({type,p});return Promise.resolve();};
+    try {
+      page.onStartTap();
+      assert.deepEqual(sent,[{type:'game.start',p:{fillBots:true}}]);
+      const guest={playerId:'p_guest',nickname:'客人',online:true,ready:false};
+      page.applyState({...s,players:[...s.players,guest]});
+      assert.equal(page.data.canStart,false);
+      page.applyState({...s,players:[...s.players,{...guest,ready:true}]});
+      assert.equal(page.data.canStart,true);
+      page.onStartTap();
+      assert.deepEqual(sent[1],{type:'game.start',p:{fillBots:false}});
+    } finally {ws.send=original;}
+  }
+});
+
+require('../../miniprogram/pages/board/board.js');
+const boardDef=capturedPage;
+function cellTap(row,col){return {currentTarget:{dataset:{row,col}}};}
+
+test('五子棋棋盘只提交当前回合的空点，不接受已占据位置', () => {
+  const page=instantiate(boardDef);page.onLoad({roomId:'123456'});
+  const board=Array.from({length:15},()=>Array(15).fill(null));
+  board[7][7]='white';
+  const game={board,sides:{black:'p_host',white:'p_guest'},currentSide:'black',currentPlayerId:'p_host',turnId:'five-1',round:1,moveCount:1,lastMove:{row:7,col:7},winningLine:[]};
+  const s=makeState({gameType:'gomoku',phase:'playing',you:{playerId:'p_host',isHost:true},game});
+  const calls=[];
+  page.submit=(type,payload)=>calls.push({type,payload});
+  page.applyState(s);
+  assert.equal(page.data.rows.length,15);
+  assert.equal(page.data.rows[7].cells[7].last,true);
+  page.onCellTap(cellTap(7,7));page.onCellTap(cellTap(7,6));
+  assert.deepEqual(calls,[{type:'game.action',payload:{action:'place',row:7,col:6,turnId:'five-1'}}]);
+  page.applyState({...s,game:{...game,currentPlayerId:'p_guest',currentSide:'white',turnId:'five-2'}});
+  page.onCellTap(cellTap(1,1));
+  assert.equal(calls.length,1);
+});
+
+test('象棋黑方视角棋盘翻转，选中棋子显示合法着法，坐标仍使用服务端原坐标', () => {
+  const page=instantiate(boardDef);page.onLoad({roomId:'123456'});
+  const board=Array.from({length:10},()=>Array(9).fill(null));
+  board[0][1]='bN';board[0][4]='bK';board[9][4]='rK';board[2][2]='rC';
+  const game={board,sides:{red:'p_host',black:'p_guest'},currentSide:'black',currentPlayerId:'p_guest',turnId:'chess-1',round:1,moveCount:2,legalMoves:[{fromRow:0,fromCol:1,toRow:2,toCol:2}],checkSide:'black'};
+  const s=makeState({gameType:'xiangqi',phase:'playing',you:{playerId:'p_guest',isHost:false},game});
+  const calls=[];page.submit=(type,payload)=>calls.push({type,payload});
+  page.applyState(s);
+  assert.equal(page.data.rows[0].cells[0].row,9);
+  assert.equal(page.data.rows[9].cells[7].label,'马');
+  assert.equal(page.data.checkLabel,'黑方被将军');
+  page.onCellTap(cellTap(0,1));
+  assert.equal(page.data.rows[9].cells[7].selected,true);
+  assert.equal(page.data.rows[7].cells[6].legal,true);
+  page.onCellTap(cellTap(3,3));assert.equal(calls.length,0);
+  page.onCellTap(cellTap(2,2));
+  assert.deepEqual(calls,[{type:'game.action',payload:{action:'move',fromRow:0,fromCol:1,toRow:2,toCol:2,turnId:'chess-1'}}]);
+  page.applyState({...s,game:{...game,currentPlayerId:'p_host',currentSide:'red',turnId:'chess-2',legalMoves:[]}});
+  assert.equal(page.data.rows[9].cells[7].selected,false);
+});
+
+test('棋局结束展示胜负，房主可再来一局，非房主不能重开', () => {
+  const page=instantiate(boardDef);page.onLoad({roomId:'123456'});
+  const game={board:Array.from({length:15},()=>Array(15).fill(null)),sides:{black:'p_host',white:'p_guest'},round:1,moveCount:9,winnerId:'p_host',resultReason:'five',winningLine:[]};
+  const s=makeState({gameType:'gomoku',phase:'finished',game,you:{playerId:'p_host',isHost:true}});
+  const calls=[];page.submit=(type,payload)=>calls.push({type,payload});
+  page.applyState(s);
+  assert.equal(page.data.resultLabel,'你赢了');
+  page.onRestart();
+  assert.deepEqual(calls,[{type:'game.start',payload:{}}]);
+  page.applyState({...s,you:{playerId:'p_guest',isHost:false}});
+  page.onRestart();assert.equal(calls.length,1);
+});

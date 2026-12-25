@@ -5,6 +5,8 @@ const { validateRange } = require('../../utils/bomb-range');
 const GAME_NAMES = {
   doudizhu: '斗地主',
   blackjack: '21 点',
+  gomoku: '五子棋',
+  xiangqi: '中国象棋',
   bomb: '数字炸弹',
   truth: '真心话大冒险',
   werewolf: '狼人杀助手',
@@ -27,6 +29,8 @@ const TRUTH_PACK_NAMES = {
 const GAME_PAGES = {
   doudizhu: '/pages/doudizhu/doudizhu',
   blackjack: '/pages/blackjack/blackjack',
+  gomoku: '/pages/board/board',
+  xiangqi: '/pages/board/board',
   bomb: '/pages/bomb/bomb',
   truth: '/pages/truth/truth',
   werewolf: '/pages/werewolf/werewolf',
@@ -35,6 +39,7 @@ const GAME_PAGES = {
 // 处于对局中的阶段（狼人杀是 night/day/voting，数字炸弹与真心话是 playing）
 const IN_GAME_PHASES = ['playing', 'night', 'day', 'voting'];
 const ROLE_LIMIT = 24;
+const BOARD_GAMES = ['gomoku','xiangqi'];
 
 function makeRows(roles) {
   return roles.map((item, index) => ({ id: index + 1, name: item.name, count: item.count }));
@@ -101,6 +106,8 @@ Page({
     bombTruthDare: false,
     doudizhuTruthDare: false,
     fillBots: false,
+    boardWithAI: false,
+    isBoardGame: false,
     blackjackTruthDare: false,
     dealerMode: 'ai',
     seatOptions: Array.from({length: 12}, (_, i) => i + 1),
@@ -250,10 +257,15 @@ Page({
     } else if (state.gameType === 'blackjack' && state.you.isHost && !state.game && !this.dealerModePicked) {
       configPatch.dealerMode = state.players.length > 1 ? 'random' : 'ai';
     }
+    const isBoardGame = BOARD_GAMES.includes(state.gameType);
+    if (isBoardGame && state.you.isHost && state.game) {
+      configPatch.boardWithAI = (state.game.botIds || []).length > 0;
+    }
     const next = {...this.data, ...configPatch};
     const baseCanStart = state.you.isHost && othersReady && allOnline && !inGame &&
       (state.gameType === 'doudizhu' ? state.players.length === 3 || next.fillBots :
-        state.gameType === 'blackjack' ? state.players.length >= (next.dealerMode === 'ai' ? 1 : 2) : state.players.length >= 2);
+        state.gameType === 'blackjack' ? state.players.length >= (next.dealerMode === 'ai' ? 1 : 2) :
+        isBoardGame ? state.players.length === 2 || (state.players.length === 1 && next.boardWithAI) : state.players.length >= 2);
     const truthPack = state.gameType === 'truth'
       ? (state.category || (state.game && state.game.pack) || 'mixed')
       : '';
@@ -272,6 +284,7 @@ Page({
         ? state.players.map(p => ({...p, cardScore: Number.isFinite(cardScores[p.playerId]) ? cardScores[p.playerId] : 0}))
         : state.players,
       showCardScores,
+      isBoardGame,
       completedRounds: showCardScores ? (state.completedRounds || 0) : 0,
       isHost: state.you.isHost,
       myPlayerId,
@@ -406,6 +419,13 @@ Page({
     }
   },
 
+  onBoardAIToggle(e) {
+    if (!this.data.isHost || !this.data.isBoardGame || this.data.phase !== 'waiting' || this.data.players.length !== 1) return;
+    const boardWithAI = !!e.detail.value;
+    const canStart = boardWithAI && this.data.players.every(p => p.online !== false);
+    this.setData({boardWithAI,baseCanStart:canStart,canStart});
+  },
+
   onBlackjackTruthToggle(e) {
     if (this.data.isHost && !this.data.inGame) this.setData({blackjackTruthDare:!!e.detail.value});
   },
@@ -455,6 +475,13 @@ Page({
         return;
       }
       payload={dealerMode:this.data.dealerMode,truthDare:!!this.data.blackjackTruthDare};
+    }
+    if (BOARD_GAMES.includes(this.data.gameType)) {
+      if (!this.data.canStart) {
+        wx.showToast({title:'邀请好友准备或开启 AI 对战',icon:'none'});
+        return;
+      }
+      payload = {fillBots: this.data.players.length === 1 && this.data.boardWithAI};
     }
     if (this.data.gameType === 'werewolf') {
       const validated = validateRoles(this.data);

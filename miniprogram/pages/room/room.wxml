@@ -30,6 +30,13 @@
     </view>
   </view>
 
+  <view wx:if="{{isBoardGame}}" class="panel">
+    <view>{{gameType === 'gomoku' ? '15×15 棋盘 · 黑先 · 自由五连无禁手' : '9×10 棋盘 · 红先 · 将死或困毙判胜'}}</view>
+    <view wx:if="{{isHost && phase === 'waiting' && players.length === 1}}" class="mode-row">
+      <text>单人 AI 对战</text><switch checked="{{boardWithAI}}" bindchange="onBoardAIToggle"/>
+    </view>
+    <view class="hint">可邀请一名好友，也可单人挑战 AI。正常重开双方交换先手。</view>
+  </view>
   <view wx:if="{{gameType === 'doudizhu'}}" class="panel">
     <view>三人牌桌 · 可邀请好友或 AI 补位</view>
     <view wx:if="{{isHost && phase === 'waiting'}}" class="mode-row">
@@ -136,7 +143,7 @@
   </view>
 
   <view class="hint" wx:if="{{isHost && !inGame && !canStart}}">
-    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : (gameType === 'doudizhu' ? '邀请好友或开启 AI 补位，并等待真人玩家准备' : (gameType === 'blackjack' ? '请等待所有玩家在线并准备，真人坐庄至少两人' : '至少 2 名玩家，且所有成员准备后才能开始'))}}
+    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : (gameType === 'doudizhu' ? '邀请好友或开启 AI 补位，并等待真人玩家准备' : (gameType === 'blackjack' ? '请等待所有玩家在线并准备，真人坐庄至少两人' : (isBoardGame ? '邀请好友准备，或开启单人 AI 对战' : '至少 2 名玩家，且所有成员准备后才能开始')))}}
   </view>
   <view class="hint" wx:if="{{gameType === 'werewolf' && isHost && inGame}}">
     身份已分发，点击进入游戏查看

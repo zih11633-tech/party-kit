@@ -1,0 +1,32 @@
+<view class="chess-page">
+  <view class="panel info-panel">
+    <view class="heading"><text>第 {{round}} 局</text><text>已走 {{moveCount}} 步</text></view>
+    <view wx:for="{{players}}" wx:key="side" class="side-row">
+      <view class="side-stone {{item.side}}"></view>
+      <text>{{item.label}} · {{item.nickname}}{{item.me ? '（我）' : ''}}{{item.bot ? ' · AI' : ''}}{{!item.online ? ' · 离线' : ''}}</text>
+    </view>
+    <view wx:if="{{phase === 'playing'}}" class="turn {{myTurn ? 'active-turn' : ''}}">{{turnLabel}}</view>
+    <view wx:if="{{checkLabel}}" class="check">{{checkLabel}}</view>
+    <view wx:if="{{phase === 'finished'}}" class="turn active-turn">{{resultLabel}} · {{resultReason}}</view>
+  </view>
+  <view class="chessboard {{gameType === 'xiangqi' ? 'xiangqi' : 'gomoku'}}">
+    <view wx:for="{{rows}}" wx:key="key" wx:for-item="boardRow" class="board-row">
+      <view wx:for="{{boardRow.cells}}" wx:key="key" wx:for-item="cell" class="point {{cell.selected ? 'selected' : ''}} {{cell.last ? 'last' : ''}} {{cell.win ? 'win' : ''}}" data-row="{{cell.row}}" data-col="{{cell.col}}" bindtap="onCellTap">
+        <view wx:if="{{cell.left}}" class="line h-left"></view><view wx:if="{{cell.right}}" class="line h-right"></view>
+        <view wx:if="{{cell.top}}" class="line v-top"></view><view wx:if="{{cell.bottom}}" class="line v-bottom"></view>
+        <view wx:if="{{cell.dr}}" class="diag dr"></view><view wx:if="{{cell.ul}}" class="diag ul"></view>
+        <view wx:if="{{cell.dl}}" class="diag dl"></view><view wx:if="{{cell.ur}}" class="diag ur"></view>
+        <view wx:if="{{cell.piece}}" class="stone {{cell.pieceSide}}">{{cell.label}}</view>
+        <view wx:if="{{cell.legal}}" class="legal-dot {{cell.piece ? 'capture' : ''}}"></view>
+      </view>
+    </view>
+    <view wx:if="{{gameType === 'xiangqi'}}" class="river"><text>楚河</text><text>汉界</text></view>
+  </view>
+  <view class="hint">{{gameType === 'gomoku' ? '点击空交叉点落子，五连及以上获胜。' : '点击自己的棋子，绿色标记为可走位置。'}}</view>
+  <view class="actions">
+    <button wx:if="{{phase === 'playing'}}" class="btn btn-secondary" disabled="{{sending}}" bindtap="onResign">认输</button>
+    <button wx:if="{{phase === 'finished' && isHost}}" class="btn btn-primary" disabled="{{sending}}" bindtap="onRestart">再来一局（交换先手）</button>
+    <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
+    <button class="btn btn-ghost" bindtap="onLeaveTap">离开房间</button>
+  </view>
+</view>

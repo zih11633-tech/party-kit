@@ -26,7 +26,7 @@
 
 | type | payload | 说明 |
 |---|---|---|
-| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }`；真心话可带 `"category": "family"` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu` / `blackjack`；真心话 `category` 取 `mixed`（缺省）/ `family` / `classmate` / `friends` / `crush` / `icebreaker` / `workplace` / `couple` / `holiday`；房主自动准备 |
+| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }`；真心话可带 `"category": "family"` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu` / `blackjack` / `gomoku` / `xiangqi`；真心话 `category` 取 `mixed`（缺省）/ `family` / `classmate` / `friends` / `crush` / `icebreaker` / `workplace` / `couple` / `holiday`；房主自动准备 |
 | `room.join` | `{ "roomId": "482913", "nickname": "小红" }` | 加入房间（仅 `waiting` 阶段可加入） |
 | `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位；`nickname` 可省略或传空串（保留原昵称），传非空则更新昵称 |
 | `room.leave` | `{"roomId":"482913","token":"..."}`（旧客户端 `{}` 仍可用） | 定向主动退出；广播最新成员并返回 `room.leave.ack`（同 seq）；幂等，凭证已失效时不修改其他座位。房主转移，无人关闭。旧空 payload 仅广播，如需确认可传 `{"ack":true}` |
@@ -39,8 +39,8 @@
 ### 房间号与人数
 
 - 房间号为 6 位数字，由服务端生成。
-- 数字炸弹、真心话大冒险单房间最多 9 名成员；狼人杀身份分发房间最多 24 名成员（含房主）；斗地主牌桌正好 3 个座位，允许 AI 补位；21 点房间上限可配置（默认 6，1～12 名真人），实际人数不要求满员；随机真人庄家或轮庄至少两人。
-- 除 21 点 AI 庄家单人、斗地主 AI 补位外至少 2 名玩家。所有真人必须在线，且非房主玩家已准备，房主才能开始游戏；离线返回 `PLAYER_OFFLINE`。狼人杀自由发牌要求身份牌总数等于参与人数；仅选择经典规则时限制 6~8 名参与者。
+- 数字炸弹、真心话大冒险单房间最多 9 名成员；狼人杀身份分发房间最多 24 名成员（含房主）；斗地主牌桌正好 3 个座位，允许 AI 补位；21 点房间上限可配置（默认 6，1～12 名真人），实际人数不要求满员；随机真人庄家或轮庄至少两人；五子棋和中国象棋最多两个座位，可开启单人 AI 补位。
+- 除 21 点 AI 庄家单人、斗地主及棋类 AI 补位外至少 2 名玩家。所有真人必须在线，且非房主玩家已准备，房主才能开始游戏；离线返回 `PLAYER_OFFLINE`。狼人杀自由发牌要求身份牌总数等于参与人数；仅选择经典规则时限制 6~8 名参与者。
 
 ## 服务端 → 客户端
 
@@ -167,6 +167,15 @@
 - 固定娱乐积分：普通胜负 ±2，天然21点胜 ±3（对庄家天然21点平局），平局 0，加倍手 ±4，投降 -1；分牌每手独立结算。庄家分数为所有闲家反向之和，AI 庄家也记录虚拟分（`ai_dealer`）。无选择分值、筹码下注或货币系统。
 - 快照包括 `dealerId/dealerMode/dealerCards/dealerPoints/hands/availableActions/roundScores/scores/round`；`dealerCards` 的暗牌为 null，`hands` 的每手含 `cards/points/natural/status/factor/result/delta`，不公开剩余牌堆。倒计时字段与斗地主相同。
 - 使用通用 `challenge.toggle` 与 `challenge.choose`：结算净积分为负的真人每局可抽一次或跳过（庄家为真人也适用），机器人或 AI 庄家不触发。断线恢复原座位、截止时间与积分，主动退出或离线超时则回等待、清空旧牌局，但剩余玩家已结算积分不变。
+
+## 五子棋、中国象棋（`gameType: "gomoku" | "xiangqi"`）
+
+- 固定两个座位，房主 `game.start {fillBots: true}` 可单人开局，服务端创建 AI 对手。双人房须另一真人在线、准备；同一棋桌重开交换先手（五子棋黑先、象棋红先）。真人不限时，AI 回合约 1.2 秒自动走棋。
+- 公开 `game.board` 二维数组，空交叉点为 null；`sides` 为颜色到 playerId 的映射，`currentSide/currentPlayerId`、`turnId` 标记回合；`botIds`、`deadlineAt`（仅 AI 回合有截止时间）、`moveCount`、`round`、`lastMove`、`winnerId/winnerSide/resultReason` 同步给双方。所有操作携带当前 `turnId`，拒绝旧回合或非法走法。
+- 五子棋 15×15，坐标 `row,col` 为 0~14；棋子 black/white；`game.action {action:"place",row:7,col:7,turnId:"..."}`，空位才可落子，无禁手、五连及以上获胜。棋盘满且未五连则和棋。胜利时 `winningLine` 包含连线交叉点。
+- 象棋 10 行×9 列，服务端固定红方底部，`row:0~9,col:0~8`；棋子编码 r/b + K（将帅）、A（士仕）、B（象相）、N（马）、R（车）、C（炮）、P（兵卒）。`game.action {action:"move",fromRow:6,fromCol:0,toRow:5,toCol:0,turnId:"..."}`；当前玩家独享 `legalMoves` 列表用于合法落点标记，`checkSide` 标记被将军一方。规则检查九宫、炮架、马腿、象眼、过河、将帅对面、自陷被将等；将死或困毙判负。
+- 象棋暂采用休闲判和：相同局面和走棋方三次重复或连续 120 个半回合无吃子/兵卒移动判和，并非正式赛事长将、长捉裁决。
+- 双方均可在进行中发送 `game.action {action:"resign",turnId:"..."}` 认输，结算后房主可 `game.start {}` 重开。短时断线保留棋盘与回合；显式退出或离线超时剩余玩家返回等待房间，旧棋局取消、机器人撤掉。棋类不涉及筹码、投注或持久战绩。
 
 ## 真心话大冒险（`gameType: "truth"`）
 
@@ -326,7 +335,7 @@
 2. 客户端重新连接后发送 `room.join { roomId, token, nickname? }`；服务端校验 `token` 命中后恢复座位并广播 `online: true`。
 3. 客户端把 `roomId + token + nickname` 存在本地（`party_session`），断线自动重连成功后会自动发送上述消息。超时或主动离开后旧 token 返回 `INVALID_TOKEN`（房间已关闭返回 `ROOM_NOT_FOUND`），客户端清除凭证返回大厅，绝不自动创建新座位。
 4. 房间页原生返回（卸载）或任意游戏内显式「离开房间」均先清除本地重连凭证，发送带房间号及 token 的定向退出、等待同 seq 的 `room.leave.ack` 后返回大厅；失败则关闭旧连接以便服务端回收。游戏页「返回房间」与切后台只取消页面监听，不退出。
-5. 主动离开立即从名单移除；断线满 60 秒由同一退出流程回收，房主优先转移给在线成员，无真人则关闭房间。斗地主/21 点成员离场时旧牌桌回等待，其他玩家重新准备（仅取消未结算的局，已结算积分与局数保留）；狼人杀按现有角色离场规则，数字炸弹同步轮到的玩家，真心话保留题目历史。
+5. 主动离开立即从名单移除；断线满 60 秒由同一退出流程回收，房主优先转移给在线成员，无真人则关闭房间。斗地主/21 点成员离场时旧牌桌回等待，其他玩家重新准备（仅取消未结算的局，已结算积分与局数保留）；棋类同样回等待并撤掉 AI 对手；狼人杀按现有角色离场规则，数字炸弹同步轮到的玩家，真心话保留题目历史。
 
 ### `room.join` 处理顺序（服务端权威）
 

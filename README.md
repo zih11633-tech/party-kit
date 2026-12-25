@@ -31,6 +31,8 @@
 - [x] 单人工具：幸运轮盘，自定义等概率选项，独立于房间和服务端，选项保存在本机。
 - [x] 21 点：1～12 名真人（人数上限可配置）、随机真人庄家 / AI 庄家 / 真人轮庄、要牌/停牌/分牌/加倍/投降、回合计时、固定积分、可选挑战联动。
 - [x] 斗地主：三人好友房或 AI 补位（单人/双人也可开局）、随机发牌、叫抢地主、明牌、加倍/超级加倍、牌型校验、春天与反春天、跨局积分结算、服务端回合倒计时与超时托管。
+- [x] 五子棋：中国式自由五连（15×15、无禁手）、双人好友房/单人 AI、胜负、认输、交换先手。
+- [x] 中国象棋：9×10、标准棋子走法及将军/将死/困毙检查、休闲判和、双人好友房/单人 AI。
 - [x] 数字炸弹/斗地主联动：房主开局前、对局中或结算后均可开启/关闭，败方自愿选真心话、大冒险或跳过。
 - [x] 自动化测试 176 项通过：后端 pytest 129 项 + 小程序端 Node 测试 47 项
 - [ ] **待人工确认**：微信开发者工具 / 真机联调（M1 见 `docs/M1_ACCEPTANCE.md`，M2 见 `docs/M2_ACCEPTANCE.md`）
@@ -68,7 +70,7 @@ WebSocket 地址：`ws://127.0.0.1:8000/ws`。发送以下 JSON 可验证心跳�
 {"type":"heartbeat","seq":1,"payload":{},"ts":1766563200000}
 ```
 
-预期收到 `type` 为 `heartbeat.ack`、`seq` 为 `1` 的响应。已支持 `room.create`、`room.join`、`room.leave`、`player.ready`、`game.start`、`game.action` 等消息；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu` / `blackjack`，协议详见 [`docs/WS_PROTOCOL.md`](docs/WS_PROTOCOL.md)。
+预期收到 `type` 为 `heartbeat.ack`、`seq` 为 `1` 的响应。已支持 `room.create`、`room.join`、`room.leave`、`player.ready`、`game.start`、`game.action` 等消息；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu` / `blackjack` / `gomoku` / `xiangqi`，协议详见 [`docs/WS_PROTOCOL.md`](docs/WS_PROTOCOL.md)。
 
 ## 运行测试
 
@@ -96,6 +98,7 @@ python scripts/smoke_doudizhu_timer.py ws://127.0.0.1:8000/ws # 倒计时/托管
 python scripts/smoke_blackjack.py ws://127.0.0.1:8000/ws # 单人21点、真人轮庄、斗地主补位
 python scripts/smoke_room_presence.py ws://127.0.0.1:8000/ws # 随机庄家、人数上限、退出与断线回收（约60秒）
 python scripts/smoke_card_scores.py ws://127.0.0.1:8000/ws # 斗地主/21点真实结算、取消对局及积分继承
+python scripts/smoke_board_games.py ws://127.0.0.1:8000/ws # 五子棋、象棋双人联机及单人AI
 ```
 
 > Node 测试只验证 `utils/ws.js` 与页面逻辑（消息匹配、重连载荷、输入校验、状态计算），不能代替微信开发者工具与真机验证。
@@ -113,7 +116,7 @@ party-kit/
 │   ├── data/             # 题库数据（questions.json）
 │   ├── tests/            # 后端测试
 │   └── requirements*.txt
-├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹、真心话大冒险、狼人杀助手、幸运轮盘、斗地主、21 点）
+├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹、真心话大冒险、狼人杀助手、幸运轮盘、斗地主、21 点、五子棋、中国象棋）
 ├── scripts/               # 真实进程冒烟脚本
 ├── tests/miniprogram/     # 小程序端 Node 测试（模拟 wx 环境）
 ├── README.md
@@ -130,6 +133,7 @@ party-kit/
    - 真心话大冒险：进入对局后房主可选 9 类题库（混合/家庭/同学聚会/好友爽玩/暧昧/破冰新人类/职场同事/情侣/节日聚会），任意玩家抽真心话/大冒险/随机，房主可随时切换题库，可加房间内自定义题；
    - 斗地主：三名真人或房主开启 AI 补位凑满三名玩家，随机发牌，叫抢地主或明牌、选择加倍、轮流出牌，结算积分并保留至下一局；
    - 斗地主及 21 点房间：成员退出只取消未结算对局，均保留其余成员的已结算积分和已完成局数；新玩家从 0 分开始，房间关闭后清除。
+   - 五子棋 / 中国象棋：两名好友准备后开始，单人可开启 AI 对手；五子棋自由五连，象棋服务端校验合法着法，双方可认输，房主重开交换先手。见 [`docs/BOARD_GAMES_ACCEPTANCE.md`](docs/BOARD_GAMES_ACCEPTANCE.md)。
    - 21 点：房主可设置 1～12 人的房间上限，实际人数不必满员；一人选择 AI 庄家，多人默认每局随机真人庄家，也可选择 AI 或轮庄；支持要牌、停牌、分牌、加倍、投降，按固定娱乐积分结算；
    - 狼人杀助手：房主配置任意身份及数量（房间最多 24 人），可选择自己也参与发牌，随机私密发放；自由模式不限制阵营/胜负，经典规则和辅助计时可选。
 5. 真机调试时把 `miniprogram/utils/config.js` 的 `WS_URL` 改成电脑局域网 IP（`ws://192.168.x.x:8000/ws`），手机与电脑连同一 WiFi。

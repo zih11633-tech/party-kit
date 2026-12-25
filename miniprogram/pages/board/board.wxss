@@ -1,0 +1,30 @@
+.chess-page { padding: 24rpx; box-sizing: border-box; }
+.info-panel { padding: 24rpx; margin-bottom: 20rpx; }
+.heading { display:flex; justify-content:space-between; font-size:26rpx; color:#646d79; }
+.side-row { display:flex; align-items:center; gap:14rpx; margin-top:12rpx; font-size:28rpx; }
+.side-stone { width:24rpx; height:24rpx; border-radius:50%; box-sizing:border-box; border:2rpx solid #565656; }
+.side-stone.black { background:#252525; }.side-stone.white { background:#fff; }.side-stone.red { background:#ba302b; border-color:#ba302b; }
+.turn { padding-top:16rpx; font-weight:600; font-size:29rpx; color:#626a73; }
+.active-turn { color:#1e7252; }.check { color:#bb352e; font-weight:600; font-size:26rpx; margin-top:8rpx; }
+.chessboard { margin:0 auto; position:relative; padding:10rpx; border-radius:12rpx; background:#edcd8c; box-sizing:content-box; }
+.board-row { display:flex; }
+.point { position:relative; display:flex; align-items:center; justify-content:center; box-sizing:border-box; flex-shrink:0; }
+.gomoku .point { width:44rpx; height:44rpx; }.xiangqi .point { width:72rpx; height:72rpx; }
+.line,.diag { position:absolute; background:#816039; pointer-events:none; }
+.h-left { left:0;top:50%;width:50%;height:1px; }.h-right { left:50%;top:50%;width:50%;height:1px; }
+.v-top { top:0;left:50%;height:50%;width:1px; }.v-bottom { top:50%;left:50%;height:50%;width:1px; }
+.diag { left:50%;top:50%;height:1px;width:70.71%;transform-origin:left center; }
+.dr { transform:rotate(45deg); }.ul { transform:rotate(225deg); }.dl { transform:rotate(135deg); }.ur { transform:rotate(-45deg); }
+.stone { z-index:1; border-radius:50%; display:flex; justify-content:center; align-items:center; box-sizing:border-box; }
+.gomoku .stone {width:36rpx;height:36rpx;border:1rpx solid #765d3e;}
+.gomoku .black {background:#292929;border-color:#181818;}
+.gomoku .white {background:#fffdf6;border-color:#a09b90;}
+.xiangqi .stone {width:60rpx;height:60rpx;background:#fbe8b9;border:3rpx solid #7d5830;font-size:36rpx;font-weight:bold;}
+.xiangqi .red {color:#aa2820;border-color:#a44435;}.xiangqi .black {color:#222;}
+.point.selected { background:#f2b846; }.point.last .stone { box-shadow:0 0 0 3rpx #4384d0; }.point.win .stone {box-shadow:0 0 0 4rpx #26985c;}
+.legal-dot {position:absolute;z-index:2;width:13rpx;height:13rpx;border-radius:50%;background:#238b51;pointer-events:none;}
+.legal-dot.capture {width:64rpx;height:64rpx;background:transparent;border:4rpx solid #238b51;box-sizing:border-box;}
+.river {position:absolute;top:50%;left:16%;right:16%;transform:translateY(-50%);display:flex;justify-content:space-between;color:#765431;font-size:25rpx;font-weight:600;pointer-events:none;}
+.hint { text-align:center;font-size:24rpx;color:#727985;margin:20rpx 0; }
+.actions {display:flex;flex-wrap:wrap;gap:12rpx;}.actions .btn {flex:1 1 45%;margin:0;font-size:28rpx;}
+.chessboard.gomoku { width:660rpx; }.chessboard.xiangqi { width:648rpx; }
