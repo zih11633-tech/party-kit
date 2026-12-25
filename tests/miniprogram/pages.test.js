@@ -1013,3 +1013,36 @@ test('象棋 AI 思考提示、重开可换难度，广播不覆盖未提交的�
   page.onRestart();
   assert.deepEqual(calls,[{type:'game.start',payload:{aiLevel:'hard'}}]);
 });
+
+test('象棋炼狱难度可在房间选择、正确显示并在结算后重开沿用或切换', () => {
+  const page=instantiate(roomDef);page.onLoad({roomId:'123456'});
+  const s=makeState({gameType:'xiangqi',you:{playerId:'p_host',isHost:true}});
+  s.players=s.players.slice(0,1);
+  page.applyState(s);
+  page.onBoardAIToggle({detail:{value:true}});
+  page.onXiangqiLevel({currentTarget:{dataset:{level:'inferno'}}});
+  assert.equal(page.data.aiLevel,'inferno');
+  page.applyState(s);assert.equal(page.data.aiLevel,'inferno');
+  const original=ws.send,calls=[];
+  ws.send=(type,payload)=>{calls.push({type,payload});return Promise.resolve();};
+  try {
+    page.onStartTap();
+    assert.deepEqual(calls[0],{type:'game.start',payload:{fillBots:true,aiLevel:'inferno'}});
+  } finally {ws.send=original;}
+  const boardPage=instantiate(boardDef);boardPage.onLoad({roomId:'123456'});
+  const game={board:Array.from({length:10},()=>Array(9).fill(null)),
+    sides:{red:'p_host',black:'p_guest'},botIds:['p_guest'],round:1,moveCount:2,
+    winnerId:'p_host',aiLevel:'inferno',currentPlayerId:null,turnId:null};
+  const end=makeState({gameType:'xiangqi',phase:'finished',game,you:{playerId:'p_host',isHost:true}});
+  boardPage.applyState(end);
+  assert.equal(boardPage.data.aiLevelLabel,'炼狱');
+  assert.equal(boardPage.data.nextAiLevel,'inferno');
+  const sent=[];boardPage.submit=(type,payload)=>sent.push({type,payload});
+  boardPage.onRestart();
+  assert.deepEqual(sent[0],{type:'game.start',payload:{aiLevel:'inferno'}});
+  boardPage.onXiangqiLevel({currentTarget:{dataset:{level:'hard'}}});
+  boardPage.applyState(end);
+  assert.equal(boardPage.data.nextAiLevel,'hard');
+  boardPage.onRestart();
+  assert.deepEqual(sent[1],{type:'game.start',payload:{aiLevel:'hard'}});
+});

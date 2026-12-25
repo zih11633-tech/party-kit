@@ -23,12 +23,13 @@
     <view wx:if="{{gameType === 'xiangqi'}}" class="river"><text>楚河</text><text>汉界</text></view>
   </view>
   <view class="hint">{{gameType === 'gomoku' ? '点击空交叉点落子，五连及以上获胜。' : '点击自己的棋子，绿色标记为可走位置。'}}</view>
-  <view wx:if="{{aiLevel}}" class="hint">AI 难度：{{aiLevel === 'easy' ? '简单' : aiLevel === 'hard' ? '困难' : '普通'}}</view>
+  <view wx:if="{{aiLevel}}" class="hint">AI 难度：{{aiLevelLabel}}</view>
   <view wx:if="{{aiLevel && phase === 'finished' && isHost}}" class="level-options">
     <text>下一局难度</text>
     <view class="level-chip {{nextAiLevel === 'easy' ? 'level-active' : ''}}" data-level="easy" bindtap="onXiangqiLevel">简单</view>
     <view class="level-chip {{nextAiLevel === 'normal' ? 'level-active' : ''}}" data-level="normal" bindtap="onXiangqiLevel">普通</view>
     <view class="level-chip {{nextAiLevel === 'hard' ? 'level-active' : ''}}" data-level="hard" bindtap="onXiangqiLevel">困难</view>
+    <view class="level-chip {{nextAiLevel === 'inferno' ? 'level-active' : ''}}" data-level="inferno" bindtap="onXiangqiLevel">炼狱</view>
   </view>
   <view class="actions">
     <button wx:if="{{phase === 'playing'}}" class="btn btn-secondary" disabled="{{sending}}" bindtap="onResign">认输</button>

@@ -7,7 +7,7 @@ from .board_common import GameError
 ROWS, COLS = 10, 9
 TIMED_ACTIONS = {"move", "resign"}
 PREFIX = {"red": "r", "black": "b"}
-AI_LEVELS = ("easy", "normal", "hard")
+AI_LEVELS = ("easy", "normal", "hard", "inferno")
 DEFAULT_AI_LEVEL = "normal"
 STRAIGHT = ((-1,0),(1,0),(0,-1),(0,1))
 DIAGONAL = ((-1,-1),(-1,1),(1,-1),(1,1))
@@ -33,7 +33,7 @@ def position_key(board, side):
 def start_game(player_ids, host_id, config=None, previous=None, bot_ids=None):
     level = (config or {}).get("aiLevel", (previous or {}).get("aiLevel", DEFAULT_AI_LEVEL))
     if not isinstance(level,str) or level not in AI_LEVELS:
-        raise GameError("INVALID_CONFIG", "象棋 AI 难度必须是 easy、normal 或 hard")
+        raise GameError("INVALID_CONFIG", "象棋 AI 难度必须是 easy、normal、hard 或 inferno")
     game = common.start(player_ids, host_id, ("red", "black"), initial_board(), previous, bot_ids)
     game["aiLevel"] = level
     game["checkSide"] = None

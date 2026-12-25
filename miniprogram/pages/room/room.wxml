@@ -40,7 +40,9 @@
       <view class="mode-chip {{aiLevel === 'easy' ? 'mode-active' : ''}}" data-level="easy" bindtap="onXiangqiLevel">简单</view>
       <view class="mode-chip {{aiLevel === 'normal' ? 'mode-active' : ''}}" data-level="normal" bindtap="onXiangqiLevel">普通</view>
       <view class="mode-chip {{aiLevel === 'hard' ? 'mode-active' : ''}}" data-level="hard" bindtap="onXiangqiLevel">困难</view>
+      <view class="mode-chip {{aiLevel === 'inferno' ? 'mode-active' : ''}}" data-level="inferno" bindtap="onXiangqiLevel">炼狱</view>
     </view>
+    <view wx:if="{{gameType === 'xiangqi' && isHost && !inGame && boardWithAI && aiLevel === 'inferno' && (players.length === 1 || phase === 'finished')}}" class="hint">炼狱拥有更深的搜索预算，每步可能额外思考约 10 秒。</view>
     <view class="hint">可邀请一名好友，也可单人挑战 AI。正常重开双方交换先手。</view>
   </view>
   <view wx:if="{{gameType === 'doudizhu'}}" class="panel">

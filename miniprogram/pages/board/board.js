@@ -2,7 +2,7 @@ const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
 
 const NAMES = {gomoku:'五子棋',xiangqi:'中国象棋'};
-const AI_NAMES = {easy:'简单',normal:'普通',hard:'困难'};
+const AI_NAMES = {easy:'简单',normal:'普通',hard:'困难',inferno:'炼狱'};
 const SIDE_NAMES = {red:'红方',black:'黑方',white:'白方'};
 const PIECES = {
   rK:'帅',rA:'仕',rB:'相',rN:'马',rR:'车',rC:'炮',rP:'兵',
@@ -18,7 +18,7 @@ Page({
   data: {
     gameType:'',title:'棋类对局',rows:[],phase:'waiting',round:1,mySide:'',myTurn:false,
     turnLabel:'',resultLabel:'',resultReason:'',turnId:null,players:[],isHost:false,sending:false,
-    checkLabel:'',moveCount:0,aiLevel:'',nextAiLevel:'',
+    checkLabel:'',moveCount:0,aiLevel:'',aiLevelLabel:'',nextAiLevel:'',
   },
   onLoad(options) {
     this.roomId = (options && options.roomId) || '';
@@ -89,6 +89,7 @@ Page({
       resultReason:REASONS[g.resultReason]||'',checkLabel:playing&&g.checkSide?SIDE_NAMES[g.checkSide]+'被将军':'',
       moveCount:g.moveCount,
       aiLevel:state.gameType==='xiangqi'&&AI_NAMES[g.aiLevel]?g.aiLevel:'',
+      aiLevelLabel:state.gameType==='xiangqi'?(AI_NAMES[g.aiLevel]||''):'',
       nextAiLevel:state.gameType==='xiangqi'&&AI_NAMES[g.aiLevel]?(playing||priorRound!==g.round||priorPhase!==state.phase||!this.data.nextAiLevel?g.aiLevel:this.data.nextAiLevel):'',
     });
     this.drawGrid();

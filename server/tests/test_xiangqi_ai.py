@@ -105,7 +105,12 @@ def test_difficulty_defaults_changes_and_is_preserved():
     assert c["aiLevel"]=="hard"
     assert x.public_snapshot(c,"playing","a")["aiLevel"]=="hard"
     assert x.public_snapshot(x.start_game(["a","b"],"a"),"playing","a")["aiLevel"] is None
-    assert LIMITS["easy"][0]<LIMITS["normal"][0]<LIMITS["hard"][0]
+    d=x.start_game(["a","b"],"a",{"aiLevel":"inferno"},previous=c,bot_ids=bot)
+    e=x.start_game(["a","b"],"a",previous=d,bot_ids=bot)
+    assert e["aiLevel"]=="inferno"
+    assert x.public_snapshot(e,"playing","a")["aiLevel"]=="inferno"
+    assert LIMITS["easy"][0]<LIMITS["normal"][0]<LIMITS["hard"][0]<LIMITS["inferno"][0]
+    assert LIMITS["easy"][1]<LIMITS["normal"][1]<LIMITS["hard"][1]<LIMITS["inferno"][1]
 
 
 def test_ai_search_off_lock_and_stale_result_discarded(client,monkeypatch):

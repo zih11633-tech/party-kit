@@ -29,6 +29,6 @@
 .actions {display:flex;flex-wrap:wrap;gap:12rpx;}.actions .btn {flex:1 1 45%;margin:0;font-size:28rpx;}
 .chessboard.gomoku { width:660rpx; }.chessboard.xiangqi { width:648rpx; }
 
-.level-options{display:flex;align-items:center;justify-content:center;gap:12rpx;margin:16rpx 0;font-size:25rpx;}
+.level-options{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12rpx;margin:16rpx 0;font-size:25rpx;}
 .level-chip{padding:10rpx 18rpx;border-radius:12rpx;background:#edf0f5;}
 .level-active{background:#dce7ff;color:#2457c5;font-weight:600;}

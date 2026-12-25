@@ -428,7 +428,7 @@ Page({
   onXiangqiLevel(e) {
     const level = e.currentTarget.dataset.level;
     if (this.data.gameType === 'xiangqi' && this.data.isHost && !this.data.inGame &&
-        this.data.boardWithAI && ['easy','normal','hard'].includes(level)) {
+        this.data.boardWithAI && ['easy','normal','hard','inferno'].includes(level)) {
       this.setData({aiLevel:level});
     }
   },
