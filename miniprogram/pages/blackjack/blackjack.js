@@ -64,7 +64,7 @@ Page({
     if(state.gameType!=='blackjack')return;
     if(state.phase==='waiting'){
       this.cleanup();
-      if(!this.returningToRoom){this.returningToRoom=true;wx.showToast({title:'牌桌已重置，返回房间',icon:'none'});this.onBackTap();}
+      if(!this.returningToRoom){this.returningToRoom=true;wx.showToast({title:'牌桌已重置，累计积分保留',icon:'none'});this.onBackTap();}
       return;
     }
     const g=state.game||{},me=state.you.playerId;

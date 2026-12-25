@@ -867,3 +867,25 @@ test('离开未确认时清理旧连接，禁止旧会话自动重连', async ()
     assert.ok(toasts.includes('退出未确认，离线座位将自动释放'));
   } finally {ws.connect=oldConnect;ws.request=oldRequest;ws.close=oldClose;appStub.globalData.session=null;}
 });
+
+test('斗地主和21点无 game 的等待房间展示已结算正负积分及局数，新增座位为0', () => {
+  for (const gameType of ['doudizhu', 'blackjack']) {
+    const page = instantiate(roomDef);
+    page.onLoad({roomId:'123456'});
+    const s=makeState({gameType,phase:'waiting',game:null,
+      cardScores:{p_host:12,p_guest:-6},completedRounds:3,
+      you:{playerId:'p_host',isHost:true}});
+    page.applyState(s);
+    assert.equal(page.data.showCardScores,true);
+    assert.equal(page.data.completedRounds,3);
+    assert.deepEqual(page.data.players.map(p=>p.cardScore),[12,-6]);
+    // 重新加入者拥有新的 playerId；即使昵称相同，也不能拿到离场者的分数。
+    const replacement={...s.players[1],playerId:'p_new'};
+    page.applyState({...s,players:[s.players[0],replacement],cardScores:{p_host:12,p_new:0}});
+    assert.deepEqual(page.data.players.map(p=>[p.playerId,p.cardScore]),[['p_host',12],['p_new',0]]);
+    assert.equal(page.data.completedRounds,3);
+    page.applyState({...s,gameType:'bomb',cardScores:undefined,completedRounds:undefined});
+    assert.equal(page.data.showCardScores,false);
+    assert.equal(page.data.completedRounds,0);
+  }
+});

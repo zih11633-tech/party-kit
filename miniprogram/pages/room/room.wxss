@@ -62,6 +62,9 @@
   display: flex;
   align-items: center;
   font-size: 30rpx;
+  min-width: 0;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .badge {
@@ -131,3 +134,6 @@
 .bomb-range-sep { line-height: 88rpx; color: #68717d; }
 
 .bomb-link { display: flex; justify-content: space-between; align-items: center; margin-top: 20rpx; }
+
+.player-details { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
+.player-score { color: #343c4a; font-size: 26rpx; font-variant-numeric: tabular-nums; }

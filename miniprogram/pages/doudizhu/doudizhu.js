@@ -129,7 +129,7 @@ Page({
       this.stopClock();
       if (!this.returningToRoom) {
         this.returningToRoom = true;
-        wx.showToast({ title:'牌桌已重置，返回房间', icon:'none' });
+        wx.showToast({ title:'牌桌已重置，累计积分保留', icon:'none' });
         this.onBackTap();
       }
       return;

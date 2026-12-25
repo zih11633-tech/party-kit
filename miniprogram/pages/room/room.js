@@ -91,6 +91,8 @@ Page({
     phaseLabel: '等待开始',
     inGame: false,
     players: [],
+    showCardScores: false,
+    completedRounds: 0,
     isHost: false,
     myPlayerId: '',
     myReady: false,
@@ -256,6 +258,9 @@ Page({
       ? (state.category || (state.game && state.game.pack) || 'mixed')
       : '';
     const packSuffix = truthPack && TRUTH_PACK_NAMES[truthPack] ? ` · ${TRUTH_PACK_NAMES[truthPack]}` : '';
+    const showCardScores = ['doudizhu','blackjack'].includes(state.gameType);
+    // 房间积分由服务端独立快照提供，game 在取消或等待时是 null。
+    const cardScores = state.cardScores || (state.game && state.game.scores) || {};
     const patch = {
       roomId: state.roomId,
       gameType: state.gameType,
@@ -263,7 +268,11 @@ Page({
       phase: state.phase,
       phaseLabel: phaseText(state.phase),
       inGame,
-      players: state.players,
+      players: showCardScores
+        ? state.players.map(p => ({...p, cardScore: Number.isFinite(cardScores[p.playerId]) ? cardScores[p.playerId] : 0}))
+        : state.players,
+      showCardScores,
+      completedRounds: showCardScores ? (state.completedRounds || 0) : 0,
       isHost: state.you.isHost,
       myPlayerId,
       myReady: me ? me.ready : false,

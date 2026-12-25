@@ -37,6 +37,7 @@ GAME_MODULES = {"bomb": bomb, "truth": truth, "werewolf": werewolf, "doudizhu": 
 # 各玩法进入对局后的阶段名（用于判断是否“游戏进行中”）
 IN_GAME_PHASES = {"playing", "night", "day", "voting"}
 FINISHED_PHASE = "finished"
+CARD_GAMES = {"doudizhu", "blackjack"}
 
 
 class RoomError(Exception):
@@ -70,6 +71,10 @@ class Room:
     game: dict[str, Any] = field(default_factory=dict)
     werewolf_setup: dict[str, Any] | None = None
     blackjack_capacity: int = blackjack.DEFAULT_CAPACITY
+    # 已结算的牌桌积分与当前手牌独立。成员变动只清空 game，不丢失剩余座位的积分。
+    card_scores: dict[str, int] = field(default_factory=dict)
+    completed_card_rounds: int = 0
+    last_card_dealer_id: str | None = None
     # 真心话大冒险的题库分类（mixed/family/classmate/friends/crush）
     category: str = truth.MIXED
     created_at: float = field(default_factory=time.time)
@@ -168,6 +173,10 @@ class RoomManager:
                room.game_type == "werewolf" and player.player_id == room.host_id else {}),
             **({"maxPlayers": room.blackjack_capacity} if room.game_type == "blackjack" else {}),
             **({"category": room.category} if room.game_type == "truth" else {}),
+            **({
+                "cardScores": {p.player_id: room.card_scores.get(p.player_id, 0) for p in room.players},
+                "completedRounds": room.completed_card_rounds,
+            } if room.game_type in CARD_GAMES else {}),
             "game": (
                 GAME_MODULES[room.game_type].public_snapshot(
                     room.game,
@@ -184,6 +193,37 @@ class RoomManager:
                 "token": player.token,
             },
         }
+
+    @staticmethod
+    def _card_previous(room: Room) -> dict[str, Any]:
+        """下局只继承已结算积分与局数；取消的局不会推进局号。"""
+        return {
+            **room.game,
+            "scores": room.card_scores,
+            "round": room.completed_card_rounds,
+            "dealerId": room.last_card_dealer_id,
+        }
+
+    @staticmethod
+    def _record_card_settlement(room: Room) -> None:
+        """在房间锁内提交完成的局；手动及超时结算共用，重复调用不累加。"""
+        if room.game_type not in CARD_GAMES or room.phase != FINISHED_PHASE or not room.game:
+            return
+        completed = room.game["round"]
+        if completed <= room.completed_card_rounds:
+            return
+        room.card_scores = dict(room.game["scores"])
+        room.completed_card_rounds = completed
+        if room.game_type == "blackjack":
+            room.last_card_dealer_id = room.game["dealerId"]
+
+    @staticmethod
+    def _prune_card_scores(room: Room) -> None:
+        # 退出者和被撤掉的补位机器人不再占用积分记录；AI 庄家是独立虚拟席位。
+        keep = set(room.player_ids())
+        if room.game_type == "blackjack":
+            keep.add(blackjack.AI_DEALER)
+        room.card_scores = {p: score for p, score in room.card_scores.items() if p in keep}
 
     def _mark_offline(self, player: Player) -> None:
         if player.websocket is not None:
@@ -250,6 +290,7 @@ class RoomManager:
         if phase is None:
             return False
         room.phase = phase
+        self._record_card_settlement(room)
         if any(p.online and not p.bot for p in room.players):
             room.updated_at = time.time()
         await self._broadcast_state(room)
@@ -425,6 +466,8 @@ class RoomManager:
         room.players.remove(player)
         if room.game_type == "doudizhu":
             room.players[:] = [p for p in room.players if not p.bot]
+        if room.game_type in CARD_GAMES:
+            self._prune_card_scores(room)
         if not room.players:
             self._rooms.pop(room.room_id, None)
             return
@@ -436,7 +479,7 @@ class RoomManager:
             # 房主离开即主持人更换：同步给玩法状态（狼人杀主持人操作权限）
             if room.game.get("hostId") == player.player_id:
                 room.game["hostId"] = new_host.player_id
-        if room.game_type in ("doudizhu","blackjack") and room.phase != "waiting":
+        if room.game_type in CARD_GAMES and room.phase != "waiting":
             room.phase = "waiting"
             room.game = {}
             for member in room.players:
@@ -547,11 +590,11 @@ class RoomManager:
                 if len(roster) == 1:
                     raise RoomError("NEED_MORE_PLAYERS", "请选择 AI 补位或邀请好友")
                 ids = [p.player_id for p in roster]
-                room.game = doudizhu.start_game(ids, room.host_id, config, previous=room.game,
+                room.game = doudizhu.start_game(ids, room.host_id, config, previous=self._card_previous(room),
                                                bot_ids=[p.player_id for p in roster if p.bot])
                 room.players = roster
             elif room.game_type == "blackjack":
-                room.game = blackjack.start_game(room.player_ids(),room.host_id,config,previous=room.game)
+                room.game = blackjack.start_game(room.player_ids(),room.host_id,config,previous=self._card_previous(room))
             else:
                 room.game = module.start_game(room.player_ids(), room.host_id, config)
             if room.game_type == "werewolf":
@@ -560,6 +603,7 @@ class RoomManager:
                 room.category = room.game["category"]
             # 各玩法可自定义初始阶段（狼人杀为 night），其余默认 playing
             room.phase = room.game.get("phase") or "playing"
+            self._record_card_settlement(room)
             room.updated_at = time.time()
             await self._broadcast_state(room, websocket, seq)
 
@@ -611,5 +655,6 @@ class RoomManager:
                 action,
                 payload,
             )
+            self._record_card_settlement(room)
             room.updated_at = time.time()
             await self._broadcast_state(room, websocket, seq)

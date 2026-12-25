@@ -10,6 +10,7 @@
       <view class="panel-title">{{gameName}}</view>
       <view class="phase-tag">{{phaseLabel}}</view>
     </view>
+    <view wx:if="{{showCardScores}}" class="hint">已结算 {{completedRounds}} 局 · 累计积分随房间保留</view>
     <view wx:if="{{hasOffline}}" class="hint">离线成员可在 60 秒内重连，超时自动释放座位。</view>
     <view class="player-list">
       <view wx:for="{{players}}" wx:key="playerId" class="player-row">
@@ -19,8 +20,11 @@
           <text wx:if="{{item.isHost}}" class="badge badge-host">房主</text>
           <text wx:if="{{item.playerId === myPlayerId}}" class="badge badge-me">我</text>
         </view>
-        <view class="player-status {{item.online ? (item.ready ? 'status-ready' : '') : 'status-offline'}}">
-          {{item.online ? (item.ready ? '已准备' : '未准备') : '离线'}}
+        <view class="player-details">
+          <text wx:if="{{showCardScores}}" class="player-score">{{item.cardScore}} 分</text>
+          <view class="player-status {{item.online ? (item.ready ? 'status-ready' : '') : 'status-offline'}}">
+            {{item.online ? (item.ready ? '已准备' : '未准备') : '离线'}}
+          </view>
         </view>
       </view>
     </view>
