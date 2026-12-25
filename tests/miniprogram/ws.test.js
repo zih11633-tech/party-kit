@@ -199,3 +199,62 @@ test('旧玩法动作携带当前游戏代号，定向踢人清除对应座位�
   assert.deepEqual(launches,['/pages/lobby/lobby']);
   delete fake.wx.reLaunch;
 });
+
+test('连接错误不依赖 close 回调：打开前和打开后均能恢复', async()=>{
+  const oldTask=fake.task;
+  const opening=ws.connect();
+  oldTask.handlers.error();
+  await assert.rejects(opening,/连接服务器失败/);
+  assert.equal(ws.isConnected(),false);
+  const oldOpen=oldTask.handlers.open, oldMessage=oldTask.handlers.message;
+  // 新 SocketTask 与过期任务分离，过期回调不能污染新连接。
+  const next=createFakeWx().task;
+  const original=fake.wx.connectSocket;
+  fake.wx.connectSocket=()=>next;
+  try {
+    const retry=ws.connect();
+    oldOpen();
+    assert.equal(ws.isConnected(),false);
+    next.handlers.open();
+    await retry;
+    oldMessage({data:JSON.stringify({type:'state',payload:{roomId:'old'}})});
+    assert.equal(ws.getLatestState(),null);
+    const pending=ws.request('room.create',{nickname:'甲'});
+    next.handlers.error();
+    await assert.rejects(pending,/连接已断开/);
+    assert.equal(ws.isConnected(),false);
+    assert.equal(ws.getLatestState(),null);
+  } finally {ws.close();fake.wx.connectSocket=original;}
+});
+
+test('页面捕获的旧对局标识不会被较新的 WebSocket 缓存改写',async()=>{
+  const opening=ws.connect();
+  fake.task.handlers.open();
+  await opening;
+  pushMessage({type:'state',payload:{roomId:'999999',gameId:'new',gameEpoch:5,you:{playerId:'new-seat'}}});
+  const old={roomId:'111111',actorId:'old-seat',gameId:'old',gameEpoch:2,action:'guess',number:9};
+  await ws.send('game.action',old);
+  assert.deepEqual(lastSent().payload,old);
+  const pending=ws.request('player.ready',{...old,ready:true});
+  const sent=lastSent();
+  assert.equal(sent.payload.gameId,'old');
+  pushMessage({type:'error',seq:sent.seq,payload:{code:'STALE_ROOM'}});
+  await assert.rejects(pending,e=>e.code==='STALE_ROOM');
+  ws.close();
+});
+
+test('连接建立超时后废弃任务，迟到 open 不会恢复假连接',async()=>{
+  const originalSet=global.setTimeout, originalClear=global.clearTimeout;
+  let timeout;
+  const token={};
+  global.setTimeout=(cb,ms)=>ms===8000?(timeout=cb,token):originalSet(cb,ms);
+  global.clearTimeout=t=>{if(t!==token)originalClear(t);};
+  try {
+    const opening=ws.connect();
+    const open=fake.task.handlers.open;
+    timeout();
+    await assert.rejects(opening,/连接服务器超时/);
+    open();
+    assert.equal(ws.isConnected(),false);
+  } finally {ws.close();global.setTimeout=originalSet;global.clearTimeout=originalClear;}
+});

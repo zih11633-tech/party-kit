@@ -1,3 +1,4 @@
+const gameContext = require('../../utils/game-context');
 // 真心话大冒险：抽卡 + 房间内自定义题目。所有抽题与去重由服务端完成，页面只渲染快照。
 const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
@@ -121,6 +122,15 @@ Page({
       }
       return;
     }
+    if (state.phase === 'waiting' && state.gameId) {
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        this.setData({sending:true});
+        this.onBackTap();
+      }
+      return;
+    }
+    gameContext.capture(this,state);
     const game = state.game || {};
     const players = state.players || [];
     const rawCurrent = game.current || null;
@@ -187,10 +197,11 @@ Page({
       return;
     }
     if (this.data.sending || !key || key === this.data.pack) return;
+    const context = this.actionContext;
     const switchPack = () => {
-      if (this.data.sending) return;
+      if (this.data.sending || !gameContext.same(this,context)) return;
       this.setData({ sending: true });
-      ws.send('game.start', { category: key }).catch((error) => {
+      ws.send('game.start', gameContext.bind(this,{ category: key })).catch((error) => {
         this.setData({ sending: false });
         showLocalError(error, '切换题库失败');
       });
@@ -209,7 +220,7 @@ Page({
   draw(kind) {
     if (this.data.sending) return;
     this.setData({ sending: true });
-    ws.send('game.action', { action: 'draw', kind }).catch((error) => {
+    ws.send('game.action', gameContext.bind(this,{ action: 'draw', kind })).catch((error) => {
       this.setData({ sending: false });
       showLocalError(error, '抽卡失败');
     });
@@ -244,7 +255,7 @@ Page({
       return;
     }
     this.setData({ sending: true });
-    ws.send('game.action', { action: 'add', kind: this.data.customKind, text }).catch(
+    ws.send('game.action', gameContext.bind(this,{ action: 'add', kind: this.data.customKind, text })).catch(
       (error) => {
         this.setData({ sending: false });
         showLocalError(error, '添加失败');
@@ -254,7 +265,7 @@ Page({
   },
 
   onRestartTap() {
-    ws.send('game.start', {}).catch((error) => {
+    ws.send('game.start', gameContext.bind(this,{})).catch((error) => {
       showLocalError(error, '操作失败');
     });
   },

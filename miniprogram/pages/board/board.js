@@ -1,5 +1,6 @@
 const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
+const gameContext = require('../../utils/game-context');
 
 const NAMES = {gomoku:'五子棋',xiangqi:'中国象棋'};
 const AI_NAMES = {normal:'普通',hard:'困难',inferno:'炼狱',master:'宗师'};
@@ -72,6 +73,7 @@ Page({
       }
       return;
     }
+    gameContext.capture(this,state);
     const g=state.game;
     if(!g)return;
     const me=state.you.playerId;
@@ -142,7 +144,7 @@ Page({
   async submit(type,payload) {
     if(this.data.sending)return;
     this.setData({sending:true});
-    try {await ws.request(type,payload,{expectRoomId:this.roomId});}
+    try {await ws.request(type,gameContext.bind(this,payload),{expectRoomId:this.roomId});}
     catch(e){if(!e.code)wx.showToast({title:e.message||'发送失败',icon:'none'});}
     finally{this.setData({sending:false});}
   },
@@ -183,9 +185,9 @@ Page({
   },
   onResign() {
     if(this.data.phase!=='playing'||this.data.sending)return;
-    const turnId=this.data.turnId;
+    const turnId=this.data.turnId, context=this.actionContext;
     wx.showModal({title:'认输',content:'确定结束本局并认输？',success:res=>{
-      if(res.confirm&&this.data.phase==='playing'&&this.data.turnId===turnId)this.submit('game.action',{action:'resign',turnId});
+      if(res.confirm&&gameContext.same(this,context)&&this.data.phase==='playing'&&this.data.turnId===turnId)this.submit('game.action',{action:'resign',turnId});
     }});
   },
   onXiangqiLevel(e){

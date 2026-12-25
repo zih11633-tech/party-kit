@@ -136,6 +136,8 @@ def dealer_action(game):
 
 
 def settle(game):
+    if game["stage"] == "finished":
+        return
     dealer_cards = game["dealerCards"]
     dealer_value = points(dealer_cards)
     dealer_natural = len(dealer_cards) == 2 and dealer_value == 21

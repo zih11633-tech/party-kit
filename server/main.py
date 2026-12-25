@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from typing import Any
@@ -17,6 +18,8 @@ from .ws_manager import manager as connections
 
 GAME_ERRORS = (RoomError, bomb.GameError, truth.GameError, werewolf.GameError, doudizhu.GameError, blackjack.GameError, board_common.GameError, bluff.GameError)
 
+
+logger = logging.getLogger(__name__)
 
 APP_NAME = "party-kit-api"
 APP_VERSION = "0.2.0"
@@ -109,7 +112,7 @@ async def _dispatch(
     elif message_type == "room.configure":
         await rooms.configure_room(websocket, payload, seq)
     elif message_type == "player.ready":
-        await rooms.set_ready(websocket, payload.get("ready"), seq)
+        await rooms.set_ready(websocket, payload.get("ready"), seq, context=payload)
     elif message_type == "game.start":
         await rooms.start_game(websocket, payload, seq)
     elif message_type == "game.hint":
@@ -190,6 +193,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 )
                 continue
             except Exception:
+                logger.exception("WebSocket 业务异常: %s", message_type)
                 await connections.send_json(
                     websocket,
                     make_error("INTERNAL_ERROR", "服务器内部错误", seq),

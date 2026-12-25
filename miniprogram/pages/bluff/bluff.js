@@ -1,5 +1,6 @@
 const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
+const gameContext = require('../../utils/game-context');
 
 const PATTERNS = {A:'A',J:'J',Q:'Q',K:'K',wild:'王'};
 const SUITS = {spades:'♠',hearts:'♥',clubs:'♣',diamonds:'♦'};
@@ -146,6 +147,7 @@ Page({
       }
       return;
     }
+    gameContext.capture(this,state);
     const g=state.game||{}, me=state.you.playerId, turnId=g.turnId||null;
     const sameTurn=turnId===this.data.turnId;
     if (state.phase==='playing' && Number.isFinite(g.deadlineAt) && Number.isFinite(g.serverNow)) {
@@ -185,7 +187,7 @@ Page({
       payload={...payload,turnId:this.data.turnId};
     }
     this.setData({sending:true});
-    ws.send(type,payload).catch(error=>{this.setData({sending:false});showLocalError(error,'操作失败');});
+    ws.send(type,gameContext.bind(this,payload)).catch(error=>{this.setData({sending:false});showLocalError(error,'操作失败');});
   },
   onCardTap(e) {
     if(!this.canTimedAct() || !this.data.isMyTurn || this.data.autoActive || this.data.finalChoice) return;

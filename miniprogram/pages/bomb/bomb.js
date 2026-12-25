@@ -1,3 +1,4 @@
+const gameContext = require('../../utils/game-context');
 const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
 const { validateRange, readInteger } = require('../../utils/bomb-range');
@@ -127,11 +128,21 @@ Page({
       }
       return;
     }
+    if (state.phase === 'waiting' && state.gameId) {
+      if (!this.returningToRoom) {
+        this.returningToRoom = true;
+        this.setData({sending:true});
+        this.onBackTap();
+      }
+      return;
+    }
+    gameContext.capture(this,state);
     const game = state.game || {};
     const myPlayerId = state.you.playerId;
     const players = state.players || [];
     const currentPlayerId = game.currentPlayerId || '';
     const history = game.history || [];
+    this.guessTurnCount = Number.isInteger(game.turnCount) ? game.turnCount : null;
     const historyView = history.map((item, index) => ({
       key: `${index}-${item.playerId}-${item.number}`,
       playerName: findName(players, item.playerId) || '玩家',
@@ -203,7 +214,7 @@ Page({
       return;
     }
     this.setData({ sending: true, guessInput: '' });
-    ws.send('game.action', { action: 'guess', number }).catch((error) => {
+    ws.send('game.action', gameContext.bind(this,{ action: 'guess', number, ...(this.guessTurnCount!==null && this.guessTurnCount!==undefined?{turnCount:this.guessTurnCount}:{}) })).catch((error) => {
       this.setData({ sending: false });
       showLocalError(error, '提交失败');
     });
@@ -214,7 +225,7 @@ Page({
     const kind = e.currentTarget.dataset.kind;
     if (!['truth', 'dare', 'skip'].includes(kind)) return;
     this.setData({ sending: true });
-    ws.send('game.action', { action: 'challenge.choose', kind }).catch(error => {
+    ws.send('game.action', gameContext.bind(this,{ action: 'challenge.choose', kind })).catch(error => {
       this.setData({ sending: false });
       showLocalError(error, '选择失败');
     });
@@ -224,7 +235,7 @@ Page({
     if (!this.data.isHost || this.data.sending) return;
     const enabled = !!e.detail.value;
     this.setData({ sending: true });
-    ws.send('game.action', { action: 'challenge.toggle', enabled }).catch(error => {
+    ws.send('game.action', gameContext.bind(this,{ action: 'challenge.toggle', enabled })).catch(error => {
       this.setData({ sending: false });
       showLocalError(error, '联动设置失败');
     });
@@ -249,7 +260,7 @@ Page({
       return;
     }
     this.setData({ sending: true });
-    ws.send('game.start', { low: range.low, high: range.high, truthDare: !!this.data.truthDare }).catch((error) => {
+    ws.send('game.start', gameContext.bind(this,{ low: range.low, high: range.high, truthDare: !!this.data.truthDare })).catch((error) => {
       this.setData({ sending: false });
       showLocalError(error, '操作失败');
     });

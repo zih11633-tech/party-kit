@@ -1,5 +1,6 @@
 const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
+const gameContext = require('../../utils/game-context');
 
 function showLocalError(error, fallback) {
   if (!error || !error.code) wx.showToast({ title: (error && error.message) || fallback, icon: 'none' });
@@ -142,6 +143,7 @@ Page({
       }
       return;
     }
+    gameContext.capture(this,state);
     const g = state.game || {};
     const me = state.you.playerId;
     const turnId = g.turnId || null;
@@ -199,11 +201,11 @@ Page({
   },
   async onHintTap() {
     if(!this.data.isMyTurn || this.data.stage!=='cards' || this.data.autoActive || !this.canTimedAct() || this.data.hintLoading)return;
-    const turnId=this.data.turnId;
+    const turnId=this.data.turnId, context=this.actionContext;
     this.setData({hintLoading:true});
     try {
-      const hint=await ws.request('game.hint',{turnId},{expectRoomId:this.roomId,responseType:'game.hint'});
-      if(!hint || hint.turnId!==this.data.turnId || this.data.phase!=='playing' || !this.data.isMyTurn || this.data.autoActive || !this.canTimedAct())return;
+      const hint=await ws.request('game.hint',gameContext.bind(this,{turnId}),{expectRoomId:this.roomId,responseType:'game.hint'});
+      if(!gameContext.same(this,context) || !hint || hint.turnId!==this.data.turnId || this.data.phase!=='playing' || !this.data.isMyTurn || this.data.autoActive || !this.canTimedAct())return;
       const selectedIds=hint.action==='play'?(hint.cards||[]).filter(id=>this.data.hand.some(c=>c.id===id)):[];
       this.setData({selectedIds,hand:this.data.hand.map(c=>({...c,selected:selectedIds.includes(c.id)}))});
       if(hint.action==='pass')wx.showToast({title:'建议不出，等待下一轮',icon:'none'});
@@ -225,7 +227,7 @@ Page({
       if (this.data.turnId) payload = { ...payload, turnId: this.data.turnId };
     }
     this.setData({ sending: true });
-    ws.send(type, payload).catch(error => { this.setData({ sending: false }); showLocalError(error, '操作失败'); });
+    ws.send(type, gameContext.bind(this,payload)).catch(error => { this.setData({ sending: false }); showLocalError(error, '操作失败'); });
   },
 
   onBid(e) {
@@ -236,9 +238,9 @@ Page({
   },
   onReveal() {
     if (this.data.stage !== 'bidding' || !this.canTimedAct()) return;
-    const turnId = this.data.turnId;
+    const turnId = this.data.turnId, context=this.actionContext;
     wx.showModal({ title: '明牌当地主', content: '你将直接成为地主，并向所有玩家公开手牌，本局公共倍率 ×2。确定吗？',
-      success: res => { if (res.confirm && this.data.stage === 'bidding' && this.data.turnId === turnId) this.submit('game.action', { action: 'reveal' }); } });
+      success: res => { if (res.confirm && gameContext.same(this,context) && this.data.stage === 'bidding' && this.data.turnId === turnId) this.submit('game.action', { action: 'reveal' }); } });
   },
   onDouble(e) {
     const factor = Number(e.currentTarget.dataset.factor);

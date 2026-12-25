@@ -1,3 +1,4 @@
+const gameContext = require('../../utils/game-context');
 // 狼人杀主持人助手：玩家看自己的身份牌；主持人（房主）看全场身份并控制阶段与倒计时。
 const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
@@ -159,6 +160,7 @@ Page({
       }
       return;
     }
+    gameContext.capture(this,state);
     const game = state.game || {};
     const players = state.players || [];
     const isHost = !!(state.you && state.you.isHost);
@@ -260,7 +262,7 @@ Page({
     if (this.data.sending) return;
     this.setData({ sending: true });
     const body = Object.assign({ action }, payload || {});
-    ws.send('game.action', body).catch((error) => {
+    ws.send('game.action', gameContext.bind(this,body)).catch((error) => {
       this.setData({ sending: false });
       showLocalError(error, '操作失败');
     });
@@ -289,6 +291,7 @@ Page({
   },
 
   onVoteOut(e) {
+    const context=this.actionContext, phase=this.data.phase, round=this.data.round;
     const targetId = e.currentTarget.dataset.id;
     const target = this.data.voteView.find((item) => item.playerId === targetId);
     const name = target ? target.nickname : '该玩家';
@@ -296,17 +299,18 @@ Page({
       title: '确认放逐',
       content: `确定投票放逐 ${name} 吗？`,
       success: (res) => {
-        if (res.confirm) this.sendAction('vote.result', { targetId });
+        if (res.confirm && gameContext.same(this,context) && phase===this.data.phase && round===this.data.round) this.sendAction('vote.result', { targetId });
       },
     });
   },
 
   onVoteNoOne() {
+    const context=this.actionContext, phase=this.data.phase, round=this.data.round;
     wx.showModal({
       title: '无人出局',
       content: '确定本轮无人出局，进入下一夜吗？',
       success: (res) => {
-        if (res.confirm) this.sendAction('vote.result', { targetId: null });
+        if (res.confirm && gameContext.same(this,context) && phase===this.data.phase && round===this.data.round) this.sendAction('vote.result', { targetId: null });
       },
     });
   },
@@ -316,23 +320,25 @@ Page({
   },
 
   onFinishTap() {
+    const context=this.actionContext;
     wx.showModal({
       title: '结束本局',
       content: '结束本局后可以重新发牌或调整身份配置。',
-      success: res => { if (res.confirm) this.sendAction('round.finish'); },
+      success: res => { if (res.confirm && gameContext.same(this,context)) this.sendAction('round.finish'); },
     });
   },
 
   onResetTap() {
+    const context=this.actionContext;
     wx.showModal({
       title: '调整身份配置',
       content: '会收回当前身份牌，所有人返回房间，重新准备后可以再次发牌。',
-      success: res => { if (res.confirm) this.sendAction('round.reset'); },
+      success: res => { if (res.confirm && gameContext.same(this,context)) this.sendAction('round.reset'); },
     });
   },
 
   onRestartTap() {
-    ws.send('game.start', {}).catch((error) => {
+    ws.send('game.start', gameContext.bind(this,{})).catch((error) => {
       showLocalError(error, '操作失败');
     });
   },

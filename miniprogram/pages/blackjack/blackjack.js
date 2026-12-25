@@ -1,3 +1,4 @@
+const gameContext = require('../../utils/game-context');
 const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
 
@@ -75,6 +76,7 @@ Page({
       if(!this.returningToRoom){this.returningToRoom=true;wx.showToast({title:'牌桌已重置，累计积分保留',icon:'none'});this.onBackTap();}
       return;
     }
+    gameContext.capture(this,state);
     const g=state.game||{},me=state.you.playerId;
     const name=id=>id==='ai_dealer'?'AI 庄家':((state.players||[]).find(p=>p.playerId===id)||{}).nickname||'';
     const dealer=(state.players||[]).find(p=>p.playerId===g.dealerId);
@@ -103,7 +105,7 @@ Page({
   submit(type,payload){
     if(this.data.sending)return;
     this.setData({sending:true});
-    ws.send(type,payload).catch(e=>{this.setData({sending:false});if(!e.code)wx.showToast({title:e.message||'操作失败',icon:'none'});});
+    ws.send(type,gameContext.bind(this,payload)).catch(e=>{this.setData({sending:false});if(!e.code)wx.showToast({title:e.message||'操作失败',icon:'none'});});
   },
   onAction(e){
     const action=e.currentTarget.dataset.action;

@@ -25,7 +25,7 @@ class ConnectionManager:
             self._connections.discard(websocket)
 
     async def send_json(self, websocket: WebSocket, message: dict[str, Any]) -> None:
-        await websocket.send_json(message)
+        await asyncio.wait_for(websocket.send_json(message), timeout=1.5)
 
     async def broadcast(self, message: dict[str, Any]) -> None:
         """向所有当前连接广播；发送失败的连接会被移除。"""

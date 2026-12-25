@@ -207,6 +207,8 @@ def assign_landlord(game, player):
 
 
 def finish(game, player_ids, player_id):
+    if game["stage"] == "finished":
+        return "finished"
     landlord = game["landlordId"]
     landlord_won = player_id == landlord
     game["winnerSide"] = "landlord" if landlord_won else "farmers"

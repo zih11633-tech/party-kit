@@ -103,3 +103,35 @@ test('棋类请求与回应发送回合和请求编号',async()=>{
     assert.equal(calls[1][1].accept,true);
   }finally{ws.request=orig;}
 });
+
+test('同一玩法重开后，旧切换确认弹窗不再发送操作',async()=>{
+  const p=page(roomDef), orig=ws.request, modal=wx.showModal, calls=[];
+  let confirm;
+  wx.showModal=o=>{confirm=o.success;};
+  ws.request=async(...a)=>calls.push(a);
+  try {
+    p.applyState(state('bomb',{gameId:'old',gameEpoch:1}));
+    p.onSwitchGame({detail:{value:p.data.gameChoices.findIndex(x=>x.key==='truth')}});
+    assert.equal(typeof confirm,'function');
+    p.applyState(state('bomb',{gameId:'new',gameEpoch:1}));
+    confirm({confirm:true});
+    await new Promise(setImmediate);
+    assert.equal(calls.length,0);
+  } finally {ws.request=orig;wx.showModal=modal;}
+});
+test('斗地主提示请求携带页面对局标识，新局不采用迟到提示',async()=>{
+  const p=page(ddDef), orig=ws.request;
+  let resolve, args;
+  const g={stage:'cards',currentPlayerId:'a',turnId:'same-turn',myHand:[8,0,1],landlordId:'a'};
+  p.applyState(state('doudizhu',{phase:'playing',gameId:'old',gameEpoch:1,game:g}));
+  ws.request=(...a)=>{args=a;return new Promise(r=>{resolve=r;});};
+  try {
+    const pending=p.onHintTap();
+    assert.equal(args[1].gameId,'old');
+    assert.equal(args[1].actorId,'a');
+    p.applyState(state('doudizhu',{phase:'playing',gameId:'new',gameEpoch:1,game:g}));
+    resolve({turnId:'same-turn',action:'play',cards:[8]});
+    await pending;
+    assert.deepEqual(p.data.selectedIds,[]);
+  } finally {ws.request=orig;}
+});

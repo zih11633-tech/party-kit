@@ -18,6 +18,11 @@ let latestState = null;
 let latestStateReceivedAt = null;
 let openPromise = null;
 let cancelOpening = null;
+let openTimer = null;
+let lastInboundAt = 0;
+const OPEN_TIMEOUT_MS = 8000;
+const HEARTBEAT_INTERVAL_MS = 20000;
+const HEARTBEAT_SILENCE_MS = 50000;
 
 function nextSeq() {
   seq += 1;
@@ -58,18 +63,31 @@ function handleMessage(message) {
   notify(message);
 }
 
+function clearOpenTimer() {
+  if (openTimer) clearTimeout(openTimer);
+  openTimer = null;
+}
+
+function safeClose(task) {
+  try { if (task) task.close({ code: 1000 }); } catch (_) {}
+}
+
 function startHeartbeat() {
   stopHeartbeat();
   heartbeatTimer = setInterval(() => {
-    send('heartbeat', {}).catch(() => {});
-  }, 20000);
+    const task = socketTask;
+    if (!task || !connected) return;
+    if (Date.now() - lastInboundAt >= HEARTBEAT_SILENCE_MS) {
+      loseConnection(task, '连接长时间无响应', true);
+      return;
+    }
+    send('heartbeat', {}).catch(() => loseConnection(task, '心跳发送失败', true));
+  }, HEARTBEAT_INTERVAL_MS);
 }
 
 function stopHeartbeat() {
-  if (heartbeatTimer) {
-    clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
-  }
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  heartbeatTimer = null;
 }
 
 function scheduleReconnect() {
@@ -80,6 +98,26 @@ function scheduleReconnect() {
     reconnectTimer = null;
     connect().catch(() => {});
   }, delay);
+}
+
+function loseConnection(task, reason, closeTask) {
+  if (socketTask !== task) return;
+  const wasConnected = connected;
+  socketTask = null;
+  connected = false;
+  connecting = false;
+  latestState = null;
+  latestStateReceivedAt = null;
+  lastInboundAt = 0;
+  clearOpenTimer();
+  stopHeartbeat();
+  const cancel = cancelOpening;
+  cancelOpening = null;
+  openPromise = null;
+  if (cancel) cancel(reason);
+  if (closeTask) safeClose(task);
+  if (wasConnected) notify({ type: 'ws.close', seq: null, payload: {}, ts: Date.now() });
+  if (!manualClose) scheduleReconnect();
 }
 
 // 断线重连成功后，用本地保存的 token 恢复房间座位。
@@ -103,24 +141,36 @@ function rejoinSavedRoom() {
 function connect(url) {
   if (connected) return Promise.resolve();
   if (connecting && openPromise) return openPromise;
-
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
   const target = url || WS_URL;
   manualClose = false;
   connecting = true;
-
   openPromise = new Promise((resolve, reject) => {
-    const task = wx.connectSocket({ url: target });
+    let task;
+    try {
+      task = wx.connectSocket({ url: target });
+      if (!task) throw new Error('连接服务器失败');
+    } catch (error) {
+      connecting = false;
+      reject(error);
+      scheduleReconnect();
+      return;
+    }
     socketTask = task;
     let settled = false;
-    cancelOpening = () => {
+    cancelOpening = (reason) => {
       if (!settled) {
         settled = true;
-        reject(new Error('连接已取消'));
+        reject(new Error(reason || '连接已取消'));
       }
     };
+    openTimer = setTimeout(() => loseConnection(task, '连接服务器超时', true), OPEN_TIMEOUT_MS);
 
     task.onOpen(() => {
-      if (socketTask !== task) return;
+      if (socketTask !== task || settled) return;
       const isReconnect = hasConnectedBefore;
       hasConnectedBefore = true;
       connected = true;
@@ -128,59 +178,42 @@ function connect(url) {
       reconnectAttempts = 0;
       settled = true;
       cancelOpening = null;
+      clearOpenTimer();
+      lastInboundAt = Date.now();
       startHeartbeat();
-      resolve();
+      // 原会话恢复优先发出，页面显式 join 与自动恢复仍由服务端幂等处理。
       if (isReconnect) rejoinSavedRoom();
+      resolve();
     });
 
     task.onMessage((res) => {
       if (socketTask !== task) return;
-      let message = null;
-      try {
-        message = JSON.parse(res.data);
-      } catch (error) {
-        return;
-      }
+      let message;
+      try { message = JSON.parse(res.data); } catch (error) { return; }
+      if (!message || typeof message !== 'object') return;
+      lastInboundAt = Date.now();
       handleMessage(message);
     });
 
-    task.onClose(() => {
-      if (socketTask !== task) return;
-      const wasConnected = connected;
-      connected = false;
-      connecting = false;
-      socketTask = null;
-      latestState = null;
-      latestStateReceivedAt = null;
-      stopHeartbeat();
-      cancelOpening = null;
-      if (!settled) {
-        settled = true;
-        reject(new Error('连接服务器失败'));
-      }
-      if (wasConnected) {
-        notify({ type: 'ws.close', seq: null, payload: {}, ts: Date.now() });
-      }
-      if (!manualClose) scheduleReconnect();
-    });
-
-    task.onError(() => {
-      if (socketTask !== task) return;
-      if (!settled) {
-        settled = true;
-        cancelOpening = null;
-        connecting = false;
-        reject(new Error('连接服务器失败'));
-      }
-    });
+    task.onClose(() => loseConnection(task, '连接服务器失败', false));
+    // 错误回调未必伴随 onClose；主动废弃任务并重连，不留下假连接。
+    task.onError(() => loseConnection(task, '连接服务器失败', true));
   });
-
   return openPromise;
 }
 
 function gamePayload(type, payload) {
-  if ((type === 'game.action' || type === 'game.start') && latestState && Number.isInteger(latestState.gameEpoch)) {
-    return {...payload, gameEpoch:latestState.gameEpoch};
+  const scoped = type === 'game.action' || type === 'game.start' || type === 'game.hint' ||
+    type === 'room.switch' || type === 'room.configure' || type === 'room.kick' ||
+    type === 'room.transfer' || type === 'player.ready';
+  if (scoped && latestState && Number.isInteger(latestState.gameEpoch)) {
+    const fallback = { gameEpoch:latestState.gameEpoch };
+    if (typeof latestState.gameId === 'string') {
+      Object.assign(fallback,{roomId:latestState.roomId, gameId:latestState.gameId});
+      if(latestState.you)fallback.actorId=latestState.you.playerId;
+    }
+    // 页面创建操作时捕获的上下文优先，绝不能把旧操作改写成新玩法。
+    return {...fallback,...payload};
   }
   return payload || {};
 }
@@ -249,15 +282,18 @@ function request(type, payload, options) {
       reject(new Error('尚未连接服务器'));
       return;
     }
-    socketTask.send({
-      data: JSON.stringify({ type, seq: mySeq, payload: gamePayload(type, payload), ts: Date.now() }),
-      fail: (error) => {
-        if (done) return;
-        done = true;
-        cleanup();
-        reject(new Error((error && error.errMsg) || '发送失败'));
-      },
-    });
+    const fail = (error) => {
+      if (done) return;
+      done = true;
+      cleanup();
+      reject(new Error((error && (error.errMsg || error.message)) || '发送失败'));
+    };
+    try {
+      socketTask.send({
+        data: JSON.stringify({ type, seq: mySeq, payload: gamePayload(type, payload), ts: Date.now() }),
+        fail,
+      });
+    } catch (error) { fail(error); }
   });
 }
 
@@ -290,13 +326,13 @@ function close() {
     reconnectTimer = null;
   }
   stopHeartbeat();
+  clearOpenTimer();
+  lastInboundAt = 0;
   const task = socketTask;
   socketTask = null;
   if (cancelOpening) cancelOpening();
   cancelOpening = null;
-  if (task) {
-    task.close({ code: 1000 });
-  }
+  safeClose(task);
   connected = false;
   connecting = false;
   hasConnectedBefore = false;

@@ -1,3 +1,4 @@
+const gameContext = require('../../utils/game-context');
 const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
 const { validateRange } = require('../../utils/bomb-range');
@@ -245,6 +246,7 @@ Page({
 
   applyState(state) {
     if (!state || state.roomId !== this.roomId) return;
+    gameContext.capture(this,state);
     const myPlayerId = state.you.playerId;
     const me = state.players.find((p) => p.playerId === myPlayerId);
     const othersReady = state.players
@@ -428,7 +430,7 @@ Page({
     if(this.data.managementSending)return;
     this.setData({managementSending:true});
     try {
-      const state=await ws.request(type,payload,{expectRoomId:this.roomId});
+      const state=await ws.request(type,gameContext.bind(this,payload),{expectRoomId:this.roomId});
       if(state && state.roomId===this.roomId)this.applyState(state);
     } catch(error){showLocalError(error,'房间管理失败');}
     finally {this.setData({managementSending:false});}
@@ -437,21 +439,22 @@ Page({
     if(!this.data.isHost || this.data.managementSending)return;
     const game=GAME_CHOICES[Number(e.detail.value)];
     if(!game || game.key===this.data.gameType)return;
-    const current=this.data.gameType, playing=this.data.inGame;
+    const current=this.data.gameType, playing=this.data.inGame, context=this.actionContext;
     const capacity=({doudizhu:3,bluff:6,blackjack:12,gomoku:2,xiangqi:2,werewolf:24})[game.key]||9;
     if(this.data.humanCount>capacity){wx.showToast({title:'当前真人超过目标玩法人数上限',icon:'none'});return;}
     wx.showModal({title:'切换为'+game.label,content:playing?'当前未完成的一局会取消，已结算积分保留。':'保留房间号和真人，重新准备；AI 座位将移除。',
-      success:res=>{if(res.confirm && this.data.isHost && this.data.gameType===current)this.manageRoom('room.switch',{gameType:game.key,cancelCurrent:playing});}});
+      success:res=>{if(res.confirm && this.data.isHost && this.data.gameType===current && gameContext.same(this,context))this.manageRoom('room.switch',{gameType:game.key,cancelCurrent:playing});}});
   },
   onManagePlayer(e) {
     if(!this.data.isHost || this.data.inGame || this.data.managementSending)return;
     const player=this.data.players.find(p=>p.playerId===e.currentTarget.dataset.id);
     if(!player || player.bot || player.isHost)return;
+    const context=this.actionContext;
     const options=player.online===false?['移出房间']:['转让房主','移出房间'];
     wx.showActionSheet({itemList:options,success:res=>{
       const transfer=options[res.tapIndex]==='转让房主';
       wx.showModal({title:transfer?'转让房主':'移出房间',content:'确定'+(transfer?'将房主转让给':'移出')+player.nickname+'？',success:r=>{
-        if(r.confirm)this.manageRoom(transfer?'room.transfer':'room.kick',{playerId:player.playerId});
+        if(r.confirm && gameContext.same(this,context))this.manageRoom(transfer?'room.transfer':'room.kick',{playerId:player.playerId});
       }});
     }});
   },
@@ -493,7 +496,7 @@ Page({
 
   onToggleReady() {
     if (this.data.isHost) return;
-    ws.send('player.ready', { ready: !this.data.myReady }).catch((error) => {
+    ws.send('player.ready', gameContext.bind(this,{ ready: !this.data.myReady })).catch((error) => {
       wx.showToast({ title: error.message || '操作失败', icon: 'none' });
     });
   },
@@ -594,7 +597,7 @@ Page({
     if (![1,-1].includes(delta) || count < 0 || count + this.data.humanCount > this.data.maxPlayers) return;
     this.setData({botSending:true});
     try {
-      const state = await ws.request('room.configure', {botCount:count}, {expectRoomId:this.roomId});
+      const state = await ws.request('room.configure', gameContext.bind(this,{botCount:count}), {expectRoomId:this.roomId});
       if (state && state.roomId===this.roomId) this.applyState(state);
     } catch(error) {
       showLocalError(error,'修改 AI 座位失败');
@@ -612,7 +615,7 @@ Page({
     }
     this.capacitySending = true;
     try {
-      await ws.request('room.configure', {maxPlayers}, {expectRoomId:this.roomId});
+      await ws.request('room.configure', gameContext.bind(this,{maxPlayers}), {expectRoomId:this.roomId});
     } catch (error) {
       showLocalError(error, '修改人数失败');
     } finally {
@@ -724,7 +727,7 @@ Page({
         payload.roleConfig = this.data.roleRows.map(row => ({ name: row.name.trim(), count: Number(row.count) }));
       }
     }
-    ws.send('game.start', payload).catch((error) => {
+    ws.send('game.start', gameContext.bind(this,payload)).catch((error) => {
       wx.showToast({ title: error.message || '开始失败', icon: 'none' });
     });
   },
