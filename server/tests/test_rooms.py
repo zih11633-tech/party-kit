@@ -1042,3 +1042,98 @@ def test_doudizhu_room_limit_private_deal_and_leave(client):
         send_join(extra, room_id,"四号")
         assert len(recv_state(host)["players"])==3
         recv_state(guest); recv_state(extra)
+
+
+def test_bomb_toggle_during_play_and_after_result(client, monkeypatch):
+    monkeypatch.setattr(bomb.random, "randint", lambda a,b: a)
+    with client.websocket_connect("/ws") as host, client.websocket_connect("/ws") as guest:
+        start_two_player_game(host, guest)
+        def action(ws, **payload):
+            ws.send_json({"type":"game.action","seq":31,"payload":payload})
+        action(guest, action="challenge.toggle", enabled=True)
+        assert recv_error(guest)["code"] == "NOT_HOST"
+        action(host, action="challenge.toggle", enabled="true")
+        assert recv_error(host)["code"] == "INVALID_CONFIG"
+        action(host, action="challenge.toggle", enabled=True)
+        assert recv_state(host)["game"]["truthDare"]
+        assert recv_state(guest)["game"]["truthDare"]
+        action(host, action="challenge.toggle", enabled=False)
+        assert not recv_state(host)["game"]["truthDare"]
+        recv_state(guest)
+        action(host, action="guess", number=1)
+        assert recv_state(host)["game"]["challenge"] is None
+        recv_state(guest)
+        action(host, action="challenge.toggle", enabled=True)
+        assert recv_state(host)["game"]["challenge"]["status"] == "pending"
+        recv_state(guest)
+        action(host, action="challenge.choose", kind="skip")
+        assert recv_state(host)["game"]["challenge"]["status"] == "skipped"
+        recv_state(guest)
+        for flag in (False, True):
+            action(host, action="challenge.toggle", enabled=flag)
+            assert recv_state(host)["game"]["challenge"]["status"] == "skipped"
+            recv_state(guest)
+        action(host, action="challenge.choose", kind="truth")
+        assert recv_error(host)["code"] == "CHALLENGE_UNAVAILABLE"
+
+
+def test_doudizhu_three_way_scoring_linkage_reconnect_and_restart(client):
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        host, guest, third = clients = [stack.enter_context(client.websocket_connect("/ws")) for _ in range(3)]
+        def send(ws, msg, **payload):
+            ws.send_json({"type":msg,"seq":32,"payload":payload})
+        def states():
+            return [recv_state(ws) for ws in clients]
+        def action(ws, **payload):
+            send(ws, "game.action", **payload)
+            return states()
+        send(host, "room.create", nickname="房主", gameType="doudizhu")
+        room = recv_state(host)["roomId"]
+        send_join(guest, room, "二号")
+        recv_state(host); recv_state(guest)
+        send_join(third, room, "三号")
+        states()
+        for ws in (guest, third):
+            send(ws, "player.ready", ready=True)
+            states()
+        send(host, "game.start")
+        ss = states()
+        ids = [s["you"]["playerId"] for s in ss]
+        assert all(s["game"]["scores"] == dict.fromkeys(ids, 0) for s in ss)
+        send(guest, "game.action", action="challenge.toggle", enabled=True)
+        assert recv_error(guest)["code"] == "NOT_HOST"
+        ss = action(host, action="challenge.toggle", enabled=True)
+        assert all(s["game"]["truthDare"] for s in ss)
+        ss = action(guest, action="reveal")
+        assert all(s["game"]["landlordId"] == ids[1] for s in ss)
+        assert all(s["game"]["revealedHand"] == ss[1]["game"]["myHand"] for s in ss)
+        assert all("hands" not in s["game"] for s in ss)
+        for ws, factor in zip(clients, (4,2,1)):
+            ss = action(ws, action="double", factor=factor)
+        assert all(s["game"]["stage"] == "cards" for s in ss)
+        for _ in range(60):
+            if ss[0]["phase"] == "finished":
+                break
+            i = ids.index(ss[0]["game"]["currentPlayerId"])
+            if i == 1:
+                ss = action(clients[i], action="play", cards=[ss[i]["game"]["myHand"][0]])
+            else:
+                ss = action(clients[i], action="pass")
+        assert all(s["phase"] == "finished" for s in ss)
+        # 明牌 ×2，春天 ×2，地主 ×2，农民 ×4 和 ×1。
+        expected = {ids[0]:-32, ids[1]:40, ids[2]:-8}
+        assert all(s["game"]["scores"] == expected and s["game"]["spring"] == "spring" for s in ss)
+        assert all({c["playerId"] for c in s["game"]["challenges"]} == {ids[0],ids[2]} for s in ss)
+        send(guest, "game.action", action="challenge.choose", kind="truth")
+        assert recv_error(guest)["code"] == "NOT_LOSER"
+        ss = action(host, action="challenge.choose", kind="truth")
+        ss = action(third, action="challenge.choose", kind="skip")
+        assert all({c["status"] for c in s["game"]["challenges"]} == {"drawn","skipped"} for s in ss)
+        send_join(guest, room, "", ss[1]["you"]["token"])
+        ss = states()
+        assert ss[1]["game"]["scores"] == expected
+        send(host, "game.start")
+        ss = states()
+        assert all(s["game"]["scores"] == expected and s["game"]["round"] == 2 and s["game"]["truthDare"] for s in ss)
+        assert all(s["game"]["stage"] == "bidding" and not s["game"]["challenges"] and not s["game"]["revealedHand"] for s in ss)

@@ -431,7 +431,7 @@ test('truth 房主可切换题库，非房主只提示不发送', () => {
   assert.equal(sent.length, 0);
 });
 
-test('lobby 创建真心话房间携带题库分类，其他玩法不带', async () => {
+test('lobby 创建真心话房间不选择分类，进入游戏后再选', async () => {
   reset();
   const originalConnect = ws.connect;
   const originalRequest = ws.request;
@@ -442,7 +442,7 @@ test('lobby 创建真心话房间携带题库分类，其他玩法不带', async
   };
   try {
     const page = instantiate(lobbyDef);
-    page.setData({ nickname: '房主', gameType: 'truth', truthCategory: 'classmate' });
+    page.setData({ nickname: '房主', gameType: 'truth' });
     await page.onCreateTap();
     page.setData({ gameType: 'bomb' });
     await page.onCreateTap();
@@ -451,7 +451,7 @@ test('lobby 创建真心话房间携带题库分类，其他玩法不带', async
     ws.request = originalRequest;
   }
   assert.deepEqual(sent, [
-    { type: 'room.create', payload: { nickname: '房主', gameType: 'truth', category: 'classmate' } },
+    { type: 'room.create', payload: { nickname: '房主', gameType: 'truth' } },
     { type: 'room.create', payload: { nickname: '房主', gameType: 'bomb' } },
   ]);
 });
@@ -498,19 +498,21 @@ test('自由发牌允许房主结束或收回身份并重新配置', () => {
   assert.equal(page.data.yourRoleName, '');
 });
 
-test('新增破冰、职场、情侣、节日题库可在大厅选择并由房主切换', () => {
+test('九个题库在对局内由房主选择，首次切换无需清空确认', () => {
   const lobby = instantiate(lobbyDef);
-  assert.equal(lobby.data.truthPacks.length, 9);
-  for (const key of ['icebreaker', 'workplace', 'couple', 'holiday']) {
-    lobby.onSelectPack({ currentTarget: { dataset: { key } } });
-    assert.equal(lobby.data.truthCategory, key);
-  }
+  assert.equal(lobby.data.truthPacks, undefined);
   reset();
   const page = instantiate(truthDef);
   const state = makeTruthState();
   state.you.isHost = true;
+  state.game.historyCount = 0;
+  state.game.customCount = 0;
   page.roomId = state.roomId;
   page.applyState(state);
-  page.onSwitchPack({ currentTarget: { dataset: { key: 'holiday' } } });
-  assert.deepEqual(sent, [{ type: 'game.start', payload: { category: 'holiday' } }]);
+  assert.equal(page.data.packs.length, 9);
+  for (const key of ['icebreaker', 'workplace', 'couple', 'holiday']) {
+    page.applyState(state);
+    page.onSwitchPack({ currentTarget: { dataset: { key } } });
+  }
+  assert.deepEqual(sent, ['icebreaker','workplace','couple','holiday'].map(category => ({type:'game.start',payload:{category}})));
 });

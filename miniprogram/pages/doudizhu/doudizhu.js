@@ -4,6 +4,9 @@ function showLocalError(error, fallback) {
   if (!error || !error.code) wx.showToast({ title: (error && error.message) || fallback, icon: 'none' });
 }
 
+const MULTIPLIER_NAMES = { rob: '抢地主', reveal: '明牌', bomb: '炸弹', rocket: '王炸', spring: '春天', anti_spring: '反春天' };
+const STAGE_NAMES = { bidding: '叫地主', robbing: '抢地主', doubling: '选择加倍', cards: '出牌', finished: '结算' };
+
 function cardView(id, selected = false) {
   const labels = ['3','4','5','6','7','8','9','10','J','Q','K','A','2'];
   const suits = ['♠','♥','♣','♦'];
@@ -12,7 +15,7 @@ function cardView(id, selected = false) {
 }
 
 Page({
-  data: { hand: [], selectedIds: [], players: [], bottom: [], lastCards: [], stage: '', phase: '', isMyTurn: false, isHost: false, sending: false, highBid: 0, canPass: false, turnName: '', lastName: '', winnerText: '' },
+  data: { round: 1, baseScore: 1, multiplier: 1, multiplierText: '', stageName: '', candidateName: '', revealedName: '', revealedHand: [], canDouble: false, myDouble: 0, springText: '', truthDare: false, challenges: [], canChooseChallenge: false, hand: [], selectedIds: [], players: [], bottom: [], lastCards: [], stage: '', phase: '', isMyTurn: false, isHost: false, sending: false, highBid: 0, canPass: false, turnName: '', lastName: '', winnerText: '' },
 
   onLoad(options) {
     this.roomId = (options && options.roomId) || '';
@@ -97,15 +100,33 @@ Page({
     }
     const g = state.game || {};
     const me = state.you.playerId;
-    const players = (state.players || []).map(p => ({ ...p, count: (g.handCounts || {})[p.playerId], role: g.landlordId ? (p.playerId === g.landlordId ? '地主' : '农民') : '', current: p.playerId === g.currentPlayerId }));
+    const players = (state.players || []).map(p => {
+      const id = p.playerId;
+      const double = (g.doubles || {})[id] || 0;
+      const score = (g.scores || {})[id] || 0;
+      const delta = (g.roundScores || {})[id] || 0;
+      return { ...p, count: (g.handCounts || {})[id], role: g.landlordId ? (id === g.landlordId ? '地主' : '农民') : '',
+        current: id === g.currentPlayerId, score, deltaText: delta > 0 ? '+' + delta : String(delta),
+        doubleText: double ? '×' + double : (g.stage === 'doubling' ? '待选择' : '') };
+    });
     const name = id => (players.find(p => p.playerId === id) || {}).nickname || '';
     const isMyTurn = state.phase === 'playing' && g.currentPlayerId === me;
     const hand = g.myHand || [];
-    const selectedIds = isMyTurn ? this.data.selectedIds.filter(id => hand.includes(id)) : [];
+    const selectedIds = isMyTurn && g.stage === 'cards' ? this.data.selectedIds.filter(id => hand.includes(id)) : [];
+    const challenges = (g.challenges || []).map(c => ({ ...c, name: name(c.playerId) }));
     this.setData({ hand: hand.map(id => cardView(id, selectedIds.includes(id))), selectedIds, players, bottom: (g.bottom || []).map(id => cardView(id)),
       lastCards: g.lastPlay ? g.lastPlay.cards.map(id => cardView(id)) : [],
-      stage: g.stage, phase: state.phase, isMyTurn, isHost: state.you.isHost, sending: false, highBid: Math.max(0, ...(g.bids || []).map(b => b.bid)),
-      canPass: !!g.lastPlay, turnName: name(g.currentPlayerId), lastName: g.lastPlay ? name(g.lastPlay.playerId) : '',
+      stage: g.stage, stageName: STAGE_NAMES[g.stage] || '', phase: state.phase, isMyTurn, isHost: state.you.isHost, sending: false, highBid: Math.max(0, ...(g.bids || []).map(b => b.bid)),
+      canPass: g.stage === 'cards' && !!g.lastPlay, turnName: name(g.currentPlayerId), lastName: g.lastPlay ? name(g.lastPlay.playerId) : '',
+      round: g.round || 1, baseScore: g.baseScore || 1, multiplier: g.multiplier || 1,
+      multiplierText: (g.multipliers || []).map(m => (MULTIPLIER_NAMES[m.reason] || m.reason) + '×' + m.factor).join(' · '),
+      candidateName: name(g.candidateId), revealedName: name(g.revealedId),
+      revealedHand: (g.revealedHand || []).map(id => cardView(id)),
+      canDouble: state.phase === 'playing' && g.stage === 'doubling' && !(g.doubles || {})[me],
+      myDouble: (g.doubles || {})[me] || 0,
+      springText: g.spring === 'spring' ? '春天 ×2' : (g.spring === 'anti_spring' ? '反春天 ×2' : ''),
+      truthDare: !!g.truthDare, challenges,
+      canChooseChallenge: !!g.truthDare && challenges.some(c => c.playerId === me && c.status === 'pending'),
       winnerText: g.winnerSide === 'landlord' ? '地主获胜' : (g.winnerSide === 'farmers' ? '农民获胜' : '') });
   },
 
@@ -126,11 +147,30 @@ Page({
   onBid(e) {
     if (this.data.isMyTurn && this.data.stage === 'bidding') this.submit('game.action', { action: 'bid', bid: Number(e.currentTarget.dataset.bid) });
   },
+  onRob(e) {
+    if (this.data.isMyTurn && this.data.stage === 'robbing') this.submit('game.action', { action: 'rob', rob: e.currentTarget.dataset.rob === 'yes' });
+  },
+  onReveal() {
+    if (this.data.phase !== 'playing' || this.data.stage !== 'bidding' || this.data.sending) return;
+    wx.showModal({ title: '明牌当地主', content: '你将直接成为地主，并向所有玩家公开手牌，本局公共倍率 ×2。确定吗？',
+      success: res => { if (res.confirm && this.data.stage === 'bidding') this.submit('game.action', { action: 'reveal' }); } });
+  },
+  onDouble(e) {
+    const factor = Number(e.currentTarget.dataset.factor);
+    if (this.data.canDouble && [1, 2, 4].includes(factor)) this.submit('game.action', { action: 'double', factor });
+  },
+  onTruthToggle(e) {
+    if (this.data.isHost) this.submit('game.action', { action: 'challenge.toggle', enabled: !!e.detail.value });
+  },
+  onChallengeChoose(e) {
+    const kind = e.currentTarget.dataset.kind;
+    if (this.data.canChooseChallenge && ['truth', 'dare', 'skip'].includes(kind)) this.submit('game.action', { action: 'challenge.choose', kind });
+  },
   onPlay() {
-    if (this.data.isMyTurn && this.data.selectedIds.length) this.submit('game.action', { action: 'play', cards: this.data.selectedIds });
+    if (this.data.stage === 'cards' && this.data.isMyTurn && this.data.selectedIds.length) this.submit('game.action', { action: 'play', cards: this.data.selectedIds });
   },
   onPass() {
-    if (this.data.isMyTurn && this.data.canPass) this.submit('game.action', { action: 'pass' });
+    if (this.data.stage === 'cards' && this.data.isMyTurn && this.data.canPass) this.submit('game.action', { action: 'pass' });
   },
   onRestart() {
     if (this.data.isHost && this.data.phase === 'finished') this.submit('game.start', {});

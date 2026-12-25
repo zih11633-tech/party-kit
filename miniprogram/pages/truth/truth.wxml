@@ -1,20 +1,8 @@
 <view class="page">
-  <view class="panel count-panel">
-    <view class="count-item">
-      <view class="count-name truth-name">真心话</view>
-      <view class="count-num">{{counts.truth.remaining}} / {{counts.truth.total}}</view>
-    </view>
-    <view class="count-divider"></view>
-    <view class="count-item">
-      <view class="count-name dare-name">大冒险</view>
-      <view class="count-num">{{counts.dare.remaining}} / {{counts.dare.total}}</view>
-    </view>
-  </view>
-
   <view class="panel pack-panel">
     <view class="pack-head">
       <text class="field-label">当前题库：{{packName}}</text>
-      <text class="pack-tip">{{isHost ? '点击可切换' : '房主可切换'}}</text>
+      <text class="pack-tip">{{isHost ? '在对局内选择' : '房主可切换'}}</text>
     </view>
     <view wx:if="{{isHost}}" class="pack-row">
       <view
@@ -27,6 +15,18 @@
         <text>{{item.name}}</text>
         <text wx:if="{{item.total}}" class="pack-count">{{item.total}}题</text>
       </view>
+    </view>
+  </view>
+
+  <view class="panel count-panel">
+    <view class="count-item">
+      <view class="count-name truth-name">真心话</view>
+      <view class="count-num">{{counts.truth.remaining}} / {{counts.truth.total}}</view>
+    </view>
+    <view class="count-divider"></view>
+    <view class="count-item">
+      <view class="count-name dare-name">大冒险</view>
+      <view class="count-num">{{counts.dare.remaining}} / {{counts.dare.total}}</view>
     </view>
   </view>
 

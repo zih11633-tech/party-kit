@@ -12,6 +12,14 @@
     </view>
   </view>
 
+  <view class="panel">
+    <view class="challenge-toggle">
+      <text>真心话大冒险联动（{{truthDare ? '开启' : '关闭'}}）</text>
+      <switch wx:if="{{isHost}}" checked="{{truthDare}}" disabled="{{sending}}" bindchange="onTruthToggle" />
+    </view>
+    <view class="result-wait">房主可随时调整，本局及后续对局生效。</view>
+  </view>
+
   <view class="panel" wx:if="{{phase === 'playing'}}">
     <view class="field-label">你的猜测</view>
     <view class="guess-row">
@@ -47,7 +55,8 @@
           <button class="btn btn-secondary" data-kind="dare" bindtap="onChallengeChoose" disabled="{{sending}}">大冒险</button>
           <button class="btn btn-secondary" data-kind="skip" bindtap="onChallengeChoose" disabled="{{sending}}">跳过（自愿参与）</button>
         </view>
-        <view wx:else>等待 {{loserName}} 自愿选择或跳过</view>
+        <view wx:elif="{{truthDare}}">等待 {{loserName}} 自愿选择或跳过</view>
+        <view wx:else>联动已关闭</view>
       </view>
       <view wx:elif="{{challenge.status === 'drawn'}}">
         <view>{{challenge.kind === 'truth' ? '真心话' : '大冒险'}}：{{challenge.text}}</view>
@@ -62,7 +71,6 @@
         <text class="restart-sep">～</text>
         <input class="input restart-input" type="text" value="{{restartHigh}}" data-field="high" bindinput="onRestartRangeInput" placeholder="最大值" />
       </view>
-      <view class="challenge-toggle"><text>下局联动</text><switch checked="{{restartTruthDare}}" bindchange="onRestartTruthToggle" /></view>
       <view wx:if="{{restartRangeError}}" class="restart-error">{{restartRangeError}}</view>
     </view>
     <button

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import random
 
-from . import truth
+from . import linkage, truth
 from typing import Any
 
 DEFAULT_LOW = 1
@@ -66,6 +66,7 @@ def start_game(
         "high": high,
         "truthDare": linked,
         "challenge": None,
+        "challenges": {},
         "initialLow": low,
         "initialHigh": high,
         "bomb": bomb,
@@ -108,8 +109,8 @@ def apply_action(
     if number == game["bomb"]:
         game["lastGuess"] = {"playerId": player_id, "number": number, "result": "boom"}
         game["loserId"] = player_id
-        if game["truthDare"]:
-            game["challenge"] = {"status": "pending", "playerId": player_id}
+        linkage.prepare(game, [player_id])
+        game["challenge"] = game["challenges"].get(player_id)
         game["winnerIds"] = [pid for pid in player_ids if pid != player_id]
         return "finished"
 
@@ -134,25 +135,20 @@ def public_snapshot(
     is_host: bool = False,
 ) -> dict[str, Any]:
     """生成可广播的玩法快照：进行中隐藏炸弹，结束后才揭示。"""
-    snapshot = {key: value for key, value in game.items() if key != "bomb"}
+    snapshot = {key: value for key, value in game.items() if key not in ("bomb", "challenges")}
     snapshot["bomb"] = game.get("bomb") if phase == "finished" else None
     snapshot["history"] = list(game.get("history", []))
     return snapshot
 
 
+def set_linkage(game, enabled):
+    losers = [game["loserId"]] if game["loserId"] else []
+    linkage.set_enabled(game, enabled, losers)
+    game["challenge"] = game["challenges"].get(game["loserId"])
+
+
 def choose_challenge(game, player_id, payload):
-    challenge = game.get("challenge")
-    if not challenge or challenge["status"] != "pending":
-        raise GameError("CHALLENGE_UNAVAILABLE", "本局没有待选挑战")
-    if challenge["playerId"] != player_id:
-        raise GameError("NOT_LOSER", "只有猜中炸弹的人可以选择")
-    kind = payload.get("kind")
-    if kind == "skip":
-        challenge["status"] = "skipped"
-        return
-    if kind not in ("truth", "dare"):
-        raise GameError("INVALID_KIND", "请选择真心话、大冒险或跳过")
-    questions = [q for q in truth.load_questions() if q["kind"] == kind]
-    if not questions:
-        raise GameError("NO_QUESTIONS", "该类型暂无题目，可以跳过")
-    challenge.update(status="drawn", kind=kind, text=random.choice(questions)["text"])
+    try:
+        linkage.choose(game, player_id, payload)
+    except truth.GameError as error:
+        raise GameError(error.code, error.message) from error

@@ -1,9 +1,9 @@
-"""三人好友房斗地主（休闲玩法，无货币或积分投注）。"""
+"""三人好友房斗地主（休闲玩法，仅好友房虚拟积分，无货币或投注）。"""
 from __future__ import annotations
 
 from collections import Counter
 import random
-from typing import Any
+from . import linkage
 
 
 class GameError(Exception):
@@ -76,9 +76,13 @@ def beats(new, old):
     return new[0] == old[0] and new[2] == old[2] and new[1] > old[1]
 
 
-def start_game(player_ids, host_id, config=None):
+def start_game(player_ids, host_id, config=None, previous=None):
     if len(player_ids) != 3:
         raise GameError("NEED_THREE_PLAYERS", "斗地主需要正好三名玩家")
+    config = config or {}
+    previous = previous or {}
+    enabled = linkage.validate_enabled(config.get("truthDare", previous.get("truthDare", False)))
+    scores = previous.get("scores", {})
     deck = list(range(54))
     random.shuffle(deck)
     return {
@@ -86,6 +90,13 @@ def start_game(player_ids, host_id, config=None):
         "bottom": deck[51:], "stage": "bidding", "currentPlayerId": random.choice(player_ids),
         "bids": [], "landlordId": None, "lastPlay": None, "passes": 0,
         "winnerIds": [], "winnerSide": None,
+        "scores": {p: scores.get(p, 0) for p in player_ids},
+        "round": previous.get("round", 0) + 1,
+        "baseScore": 1, "multiplier": 1, "multipliers": [],
+        "doubles": {}, "playCounts": {p: 0 for p in player_ids},
+        "roundScores": {}, "spring": None, "revealedId": None,
+        "candidateId": None, "callerId": None, "robQueue": [], "robs": [],
+        "truthDare": enabled, "challenges": {},
     }
 
 
@@ -94,33 +105,123 @@ def advance(game, player):
     game["currentPlayerId"] = order[(order.index(player) + 1) % 3]
 
 
+def multiply(game, reason):
+    game["multiplier"] *= 2
+    game["multipliers"].append({"reason": reason, "factor": 2})
+
+
+def assign_landlord(game, player):
+    game["landlordId"] = player
+    game["hands"][player] = sorted(game["hands"][player] + game["bottom"])
+    game["stage"] = "doubling"
+    game["currentPlayerId"] = None
+    game["robQueue"] = []
+
+
+def finish(game, player_ids, player_id):
+    landlord = game["landlordId"]
+    landlord_won = player_id == landlord
+    game["winnerSide"] = "landlord" if landlord_won else "farmers"
+    game["winnerIds"] = [p for p in player_ids if (p == landlord) == landlord_won]
+    farmers = [p for p in player_ids if p != landlord]
+    if landlord_won and all(game["playCounts"][p] == 0 for p in farmers):
+        game["spring"] = "spring"
+        multiply(game, "spring")
+    elif not landlord_won and game["playCounts"][landlord] == 1:
+        game["spring"] = "anti_spring"
+        multiply(game, "anti_spring")
+    # 每位农民独立与地主结算，确保总分守恒。
+    unit = game["baseScore"] * game["multiplier"] * game["doubles"].get(landlord, 1)
+    deltas = {}
+    for p in farmers:
+        deltas[p] = (-1 if landlord_won else 1) * unit * game["doubles"].get(p, 1)
+    deltas[landlord] = -sum(deltas.values())
+    game["roundScores"] = deltas
+    for p, delta in deltas.items():
+        game["scores"][p] += delta
+    game["stage"] = "finished"
+    game["currentPlayerId"] = None
+    linkage.prepare(game, [p for p in player_ids if p not in game["winnerIds"]])
+    return "finished"
+
+
+def set_linkage(game, enabled):
+    losers = [p for p in game["order"] if p not in game["winnerIds"]] if game["stage"] == "finished" else []
+    linkage.set_enabled(game, enabled, losers)
+
+
+def choose_challenge(game, player_id, payload):
+    linkage.choose(game, player_id, payload)
+
+
 def apply_action(game, player_ids, player_id, action, payload):
+    stage = game["stage"]
+    if stage == "finished":
+        raise GameError("GAME_NOT_PLAYING", "本局已结束")
+    if action == "reveal":
+        if stage != "bidding" or game["landlordId"] is not None:
+            raise GameError("INVALID_STAGE", "只能在叫地主阶段明牌")
+        game["revealedId"] = player_id
+        game["baseScore"] = 1
+        multiply(game, "reveal")
+        assign_landlord(game, player_id)
+        return "playing"
+    if stage == "doubling":
+        factor = payload.get("factor")
+        if action != "double" or type(factor) is not int or factor not in (1, 2, 4):
+            raise GameError("INVALID_DOUBLE", "请选择不加倍、加倍或超级加倍")
+        if player_id in game["doubles"]:
+            raise GameError("ALREADY_DOUBLED", "本局已选择加倍方式")
+        game["doubles"][player_id] = factor
+        if len(game["doubles"]) == len(player_ids):
+            game["stage"] = "cards"
+            game["currentPlayerId"] = game["landlordId"]
+        return "playing"
     if player_id != game["currentPlayerId"]:
         raise GameError("NOT_YOUR_TURN", "还没轮到你操作")
-    if game["stage"] == "bidding":
+    if stage == "bidding":
         value = payload.get("bid")
-        high = max((b["bid"] for b in game["bids"]), default=0)
-        if action != "bid" or type(value) is not int or value not in (0, 1, 2, 3) or (value and value <= high):
-            raise GameError("INVALID_BID", "请选择不叫或高于当前叫分的分值")
+        if action != "bid" or type(value) is not int or value not in (0, 1, 2, 3):
+            raise GameError("INVALID_BID", "请选择不叫或叫分")
         game["bids"].append({"playerId": player_id, "bid": value})
-        if value == 3 or len(game["bids"]) == 3:
-            best = max(game["bids"], key=lambda b: b["bid"])
-            if best["bid"] == 0:
-                # 全员不叫重新发牌。
-                replacement = start_game(player_ids, player_id)
-                game.clear()
-                game.update(replacement)
-                return "playing"
-            landlord = best["playerId"]
-            game["landlordId"] = landlord
-            game["hands"][landlord] = sorted(game["hands"][landlord] + game["bottom"])
-            game["stage"] = "cards"
-            game["currentPlayerId"] = landlord
+        if value:
+            game["baseScore"] = value
+            if value == 3:
+                assign_landlord(game, player_id)
+            else:
+                # 首位叫地主后，另外两人依座次抢；被抢过，首叫者有一次最终反抢机会。
+                game["candidateId"] = game["callerId"] = player_id
+                game["stage"] = "robbing"
+                order = game["order"]
+                index = order.index(player_id)
+                game["robQueue"] = [order[(index+i) % 3] for i in (1, 2)]
+                game["currentPlayerId"] = game["robQueue"][0]
+        elif len(game["bids"]) == 3:
+            replacement = start_game(player_ids, player_id, previous=game)
+            replacement["round"] = game["round"]
+            game.clear()
+            game.update(replacement)
         else:
             advance(game, player_id)
         return "playing"
-    if game["stage"] != "cards":
-        raise GameError("GAME_NOT_PLAYING", "本局已结束")
+    if stage == "robbing":
+        rob = payload.get("rob")
+        if action != "rob" or type(rob) is not bool:
+            raise GameError("INVALID_ROB", "请选择抢地主或不抢")
+        game["robs"].append({"playerId": player_id, "rob": rob})
+        if rob:
+            game["candidateId"] = player_id
+            multiply(game, "rob")
+        game["robQueue"].pop(0)
+        if not game["robQueue"] and player_id != game["callerId"] and game["candidateId"] != game["callerId"]:
+            game["robQueue"].append(game["callerId"])
+        if game["robQueue"]:
+            game["currentPlayerId"] = game["robQueue"][0]
+        else:
+            assign_landlord(game, game["candidateId"])
+        return "playing"
+    if stage != "cards":
+        raise GameError("INVALID_STAGE", "当前不能出牌")
     if action == "pass":
         if game["lastPlay"] is None:
             raise GameError("CANNOT_PASS", "首出必须出牌")
@@ -144,13 +245,11 @@ def apply_action(game, player_ids, player_id, action, payload):
     game["hands"][player_id] = [c for c in hand if c not in cards]
     game["lastPlay"] = {"playerId": player_id, "cards": sorted(cards), "shape": shape}
     game["passes"] = 0
+    game["playCounts"][player_id] += 1
+    if shape[0] in ("bomb", "rocket"):
+        multiply(game, shape[0])
     if not game["hands"][player_id]:
-        landlord_won = player_id == game["landlordId"]
-        game["winnerSide"] = "landlord" if landlord_won else "farmers"
-        game["winnerIds"] = [p for p in player_ids if (p == game["landlordId"]) == landlord_won]
-        game["stage"] = "finished"
-        game["currentPlayerId"] = None
-        return "finished"
+        return finish(game, player_ids, player_id)
     advance(game, player_id)
     return "playing"
 
@@ -164,4 +263,10 @@ def public_snapshot(game, phase, viewer_id=None, is_host=False):
         "handCounts": {p: len(cards) for p, cards in game["hands"].items()},
         "bottom": game["bottom"] if game["landlordId"] else [],
         "lastPlay": game["lastPlay"], "winnerIds": game["winnerIds"], "winnerSide": game["winnerSide"],
+        "round": game["round"], "scores": game["scores"], "roundScores": game["roundScores"],
+        "baseScore": game["baseScore"], "multiplier": game["multiplier"], "multipliers": game["multipliers"],
+        "doubles": game["doubles"], "spring": game["spring"],
+        "candidateId": game["candidateId"], "robs": game["robs"], "revealedId": game["revealedId"],
+        "revealedHand": game["hands"][game["revealedId"]] if game["revealedId"] else [],
+        "truthDare": game["truthDare"], "challenges": list(game["challenges"].values()),
     }

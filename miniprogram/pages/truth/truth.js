@@ -175,18 +175,23 @@ Page({
       return;
     }
     if (this.data.sending || !key || key === this.data.pack) return;
-    wx.showModal({
-      title: '切换题库',
-      content: '切换后会重新洗牌，并清空本局抽题记录与自定义题，确定切换吗？',
-      success: (res) => {
-        if (!res.confirm) return;
-        this.setData({ sending: true });
-        ws.send('game.start', { category: key }).catch((error) => {
-          this.setData({ sending: false });
-          showLocalError(error, '切换题库失败');
-        });
-      },
-    });
+    const switchPack = () => {
+      if (this.data.sending) return;
+      this.setData({ sending: true });
+      ws.send('game.start', { category: key }).catch((error) => {
+        this.setData({ sending: false });
+        showLocalError(error, '切换题库失败');
+      });
+    };
+    if (!this.data.historyCount && !this.data.customCount) {
+      switchPack();
+    } else {
+      wx.showModal({
+        title: '切换题库',
+        content: '切换后会重新洗牌，并清空本局抽题记录与自定义题，确定切换吗？',
+        success: res => { if (res.confirm) switchPack(); },
+      });
+    }
   },
 
   draw(kind) {

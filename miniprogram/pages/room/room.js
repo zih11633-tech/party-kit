@@ -94,6 +94,7 @@ Page({
     canStart: false,
     baseCanStart: false,
     bombTruthDare: false,
+    doudizhuTruthDare: false,
     bombLow: '1',
     bombHigh: '100',
     bombRangeError: '',
@@ -223,6 +224,11 @@ Page({
       configPatch.bombHigh = String(state.game.initialHigh != null ? state.game.initialHigh : 100);
       this.bombSetupLoaded = true;
     }
+    if (state.gameType === 'doudizhu' && state.you.isHost && state.game &&
+      (inGame || previous !== state.phase || !this.doudizhuSetupLoaded)) {
+      configPatch.doudizhuTruthDare = !!state.game.truthDare;
+      this.doudizhuSetupLoaded = true;
+    }
     const truthPack = state.gameType === 'truth'
       ? (state.category || (state.game && state.game.pack) || 'mixed')
       : '';
@@ -327,6 +333,10 @@ Page({
     }));
   },
 
+  onDoudizhuTruthToggle(e) {
+    if (this.data.isHost && !this.data.inGame) this.setData({ doudizhuTruthDare: !!e.detail.value });
+  },
+
   onBombTruthToggle(e) {
     if (this.data.isHost && !this.data.inGame) this.setData({ bombTruthDare: !!e.detail.value });
   },
@@ -354,9 +364,12 @@ Page({
       }
       payload = { low: range.low, high: range.high, truthDare: !!this.data.bombTruthDare };
     }
-    if (this.data.gameType === 'doudizhu' && !this.data.baseCanStart) {
-      wx.showToast({ title: '需要三名玩家且全部准备', icon: 'none' });
-      return;
+    if (this.data.gameType === 'doudizhu') {
+      if (!this.data.baseCanStart) {
+        wx.showToast({ title: '需要三名玩家且全部准备', icon: 'none' });
+        return;
+      }
+      payload = { truthDare: !!this.data.doudizhuTruthDare };
     }
     if (this.data.gameType === 'werewolf') {
       const validated = validateRoles(this.data);

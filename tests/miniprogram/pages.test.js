@@ -424,7 +424,7 @@ test('bomb 接受负整数猜测，不接受小数伪装、科学计数法或越
   }
 });
 
-test('数字炸弹联动只有猜中者能选择，允许跳过，房主可开启下局联动', () => {
+test('数字炸弹联动只有猜中者能选择，允许跳过，房主可随时关闭联动', () => {
   const page = instantiate(bombDef);
   const state = makeState({ phase: 'finished', game: {
     bomb: 42, loserId: 'p_guest', truthDare: true, challenge: { playerId: 'p_guest', status: 'pending' }
@@ -441,9 +441,11 @@ test('数字炸弹联动只有猜中者能选择，允许跳过，房主可开�
     assert.equal(page.data.canChooseChallenge, false);
     page.onChallengeChoose({currentTarget: {dataset: {kind: 'dare'}}});
     assert.equal(sent.length, 1);
-    page.onRestartTruthToggle({detail: {value: false}});
+    page.onTruthToggle({detail: {value: false}});
+    assert.deepEqual(sent[1], {type: 'game.action', payload: {action: 'challenge.toggle', enabled: false}});
+    page.applyState({...state, game:{...state.game,truthDare:false}, you:{playerId:'p_host',isHost:true}});
     page.onRestartTap();
-    assert.equal(sent[1].payload.truthDare, false);
+    assert.equal(sent[2].payload.truthDare, false);
   } finally { ws.send = original; }
 });
 
@@ -490,4 +492,96 @@ test('斗地主页面选牌并发送手牌 ID，不允许非本回合操作', ()
     page.applyState({...state, game:{...state.game,currentPlayerId:'p_host'}});
     assert.deepEqual(page.data.selectedIds,[]);
   } finally { ws.send = original; }
+});
+
+test('数字炸弹游戏中启用联动仅房主发送，关闭时败方不能抽题', () => {
+  const page = instantiate(bombDef);
+  const state = makeState({phase:'playing', game:{truthDare:false}});
+  const sent = [];
+  const original = ws.send;
+  ws.send = (type,payload) => { sent.push({type,payload}); return Promise.resolve(); };
+  try {
+    page.applyState(state);
+    page.onTruthToggle({detail:{value:true}});
+    assert.equal(sent.length,0);
+    page.applyState({...state,you:{playerId:'p_host',isHost:true}});
+    page.onTruthToggle({detail:{value:true}});
+    assert.deepEqual(sent[0],{type:'game.action',payload:{action:'challenge.toggle',enabled:true}});
+    page.applyState({...state,phase:'finished',game:{truthDare:false,challenge:{playerId:'p_guest',status:'pending'}}});
+    assert.equal(page.data.canChooseChallenge,false);
+  } finally { ws.send=original; }
+});
+
+test('斗地主房主可在开局前开启联动', () => {
+  const page = instantiate(roomDef);
+  page.roomId = '123456';
+  const s = makeState({gameType:'doudizhu',you:{playerId:'p_host',isHost:true}});
+  s.players[1].ready = true;
+  s.players.push({playerId:'p3',nickname:'第三人',ready:true,online:true});
+  page.applyState(s);
+  const original=ws.send;
+  let payload;
+  ws.send=(type,p) => { payload=p; return Promise.resolve(); };
+  try {
+    page.onDoudizhuTruthToggle({detail:{value:true}});
+    page.onStartTap();
+    assert.deepEqual(payload,{truthDare:true});
+  } finally { ws.send=original; }
+});
+
+test('斗地主明牌、抢地主、超级加倍按钮与阶段同步', () => {
+  const page=instantiate(cardsDef);
+  const state=makeState({gameType:'doudizhu',phase:'playing',game:{stage:'bidding',currentPlayerId:'p_host',myHand:[0,53]}});
+  const sent=[];
+  const original=ws.send;
+  const modal=wx.showModal;
+  ws.send=(type,payload)=>{sent.push(payload);return Promise.resolve();};
+  wx.showModal=options=>options.success({confirm:true});
+  try {
+    page.applyState(state);
+    page.onReveal();
+    assert.deepEqual(sent[0],{action:'reveal'});
+    page.applyState({...state,game:{...state.game,stage:'robbing',currentPlayerId:'p_guest',candidateId:'p_host'}});
+    page.onRob({currentTarget:{dataset:{rob:'yes'}}});
+    assert.deepEqual(sent[1],{action:'rob',rob:true});
+    page.applyState({...state,game:{...state.game,stage:'doubling',currentPlayerId:null,doubles:{}}});
+    assert.equal(page.data.canDouble,true);
+    page.onDouble({currentTarget:{dataset:{factor:4}}});
+    assert.deepEqual(sent[2],{action:'double',factor:4});
+    page.applyState({...state,game:{...state.game,stage:'doubling',doubles:{p_guest:4}}});
+    page.onDouble({currentTarget:{dataset:{factor:2}}});
+    assert.equal(page.data.canDouble,false);
+    assert.equal(sent.length,3);
+  } finally { ws.send=original; wx.showModal=modal; }
+});
+
+test('斗地主结算展示积分、明牌、春天与败方联动，重开保留服务端配置', () => {
+  const page=instantiate(cardsDef);
+  const state=makeState({gameType:'doudizhu',phase:'finished',game:{
+    stage:'finished',winnerSide:'landlord',landlordId:'p_host',scores:{p_guest:-32,p_host:40},
+    roundScores:{p_guest:-32,p_host:40},round:2,spring:'spring',baseScore:1,multiplier:4,
+    multipliers:[{reason:'reveal',factor:2},{reason:'spring',factor:2}],
+    doubles:{p_host:2,p_guest:4},revealedId:'p_host',revealedHand:[],truthDare:true,
+    challenges:[{playerId:'p_guest',status:'pending'}]
+  }});
+  const sent=[];
+  const original=ws.send;
+  ws.send=(type,payload)=>{sent.push({type,payload});return Promise.resolve();};
+  try {
+    page.applyState(state);
+    assert.equal(page.data.players[0].deltaText,'+40');
+    assert.equal(page.data.players[1].score,-32);
+    assert.equal(page.data.springText,'春天 ×2');
+    assert.equal(page.data.canChooseChallenge,true);
+    assert.equal(page.data.revealedName,'房主');
+    page.onChallengeChoose({currentTarget:{dataset:{kind:'skip'}}});
+    assert.deepEqual(sent[0],{type:'game.action',payload:{action:'challenge.choose',kind:'skip'}});
+    page.applyState({...state,you:{playerId:'p_host',isHost:true}});
+    assert.equal(page.data.canChooseChallenge,false);
+    page.onTruthToggle({detail:{value:false}});
+    assert.deepEqual(sent[1],{type:'game.action',payload:{action:'challenge.toggle',enabled:false}});
+    page.applyState({...state,you:{playerId:'p_host',isHost:true},game:{...state.game,truthDare:false}});
+    page.onRestart();
+    assert.deepEqual(sent[2],{type:'game.start',payload:{}});
+  } finally { ws.send=original; }
 });

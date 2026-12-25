@@ -24,7 +24,13 @@
     </view>
   </view>
 
-  <view wx:if="{{gameType === 'doudizhu'}}" class="panel">三人好友房 · 人齐且准备后开始</view>
+  <view wx:if="{{gameType === 'doudizhu'}}" class="panel">
+    <view>三人好友房 · 人齐且准备后开始</view>
+    <view wx:if="{{isHost && !inGame}}" class="mode-row">
+      <text>真心话大冒险联动</text>
+      <switch checked="{{doudizhuTruthDare}}" bindchange="onDoudizhuTruthToggle" />
+    </view>
+  </view>
   <view class="panel setup-panel" wx:if="{{gameType === 'bomb' && isHost && !inGame}}">
     <view class="panel-title">猜数区间</view>
     <view class="mode-row">

@@ -6,3 +6,5 @@
 .card.selected { border-color:#2e68ef; background:#eaf0ff; transform:translateY(-6rpx); }
 .buttons { display:flex; flex-wrap:wrap; gap:8rpx; margin-top:16rpx; }
 .buttons button { flex:1; }
+.challenge-row { padding:12rpx 0; line-height:1.5; }
+.player-row { align-items:center; gap:12rpx; flex-wrap:wrap; }

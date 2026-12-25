@@ -109,26 +109,37 @@
   - 猜数小于炸弹：`low = number + 1`；大于炸弹：`high = number - 1`；然后轮到下一位玩家。
 - `finished` 阶段房主再次发送 `game.start` 即可开始新一局（区间重置、炸弹重新随机）。不传区间参数时，复用上一局的初始区间；显式传入 `low` / `high` 时使用新配置。
 
-### 可选真心话大冒险联动
+### 数字炸弹与斗地主可选真心话大冒险联动
 
-- `game.start` 可传布尔值 `truthDare`；默认 false，空配置重开继承上局。开启时猜中者结算产生 `challenge: {status: "pending", playerId}`。
-- 仅猜中者可在 finished 阶段调用 `game.action {action: "challenge.choose", kind: "truth" | "dare" | "skip"}`。题目由内置题库随机抽取并广播；status 为 drawn 或 skipped，不可重复选择。参与自愿，可跳过，不验证是否实际完成。房主可重开。
-- 联动使用扩容后的 820 道内置题目（混合类，按所选真心话或大冒险类型抽取），不更改独立真心话大冒险房间的题库分类或抽卡记录。
+- `game.start` 可传布尔值 `truthDare`，首次默认 false，后续重开未显式传入时沿用上局。
+- 房主可在 playing / finished 阶段发送 `game.action {action: "challenge.toggle", enabled: true|false}`，即时影响本局和后续对局。关闭时暂停待选挑战；重新开启不重置已抽取/已跳过的记录。结算后首次开启也会给败方生成待选挑战。
+- 数字炸弹快照为单个 `challenge`；斗地主为 `challenges` 列表。每个败方有独立的 `{status: "pending", playerId}`。
+- 仅败方本人可在 finished 且联动开启时调用 `game.action {action: "challenge.choose", kind: "truth" | "dare" | "skip"}`。题目从 820 道内置题库混合类按类型随机抽取，结果广播；status 为 drawn 或 skipped，同一局每人仅可选择一次。参与自愿，可以跳过，不验证是否实际完成；跨局可能抽到相同题。重开清空本局挑战，保留开关配置。
+- 联动不影响积分、胜负，不更改独立真心话大冒险房间的牌堆。
 
 ## 斗地主（`gameType: "doudizhu"`）
 
-房间阶段 playing，玩法快照 stage 为 bidding / cards / finished；叫分期间每人 17 张，三张底牌隐藏。每位客户端仅收到 myHand、handCounts、currentPlayerId、landlordId、bids、lastPlay、bottom（地主确定后公开）和结算字段，不含其他人的手牌。
+房间阶段 playing，玩法快照 `stage` 依次为 bidding / robbing（可选） / doubling / cards / finished。叫分期间每人 17 张，底牌隐藏；确定地主后将底牌加入地主手牌，公开三张底牌。每个客户端只收到自己的 `myHand`、他人剩余张数；若有玩家自愿明牌，另公开该地主的当前剩余手牌 `revealedHand`，其余手牌仍保密。
 
-- `game.action {action: "bid", bid: 0|1|2|3}`：轮流叫分，0 不叫；3 分直接定地主，或三人叫完取最高，全不叫重发。
-- `game.action {action: "play", cards: [0,1,...]}`：唯一牌 ID（0~51 为 3 到 2、每点四花色；52/53 为小王/大王），服务端验证回合、所有权、牌型与大小。
+- `game.action {action: "bid", bid: 0|1|2|3}`：轮流不叫或叫分。叫 3 分直接定地主；首次叫 1 或 2 分进入抢地主阶段，另外两位玩家依次选择，若候选地主被抢走，首叫者有最后一次反抢机会。三人都不叫则重发（局数、累计积分和联动设置不变）。
+- `game.action {action: "rob", rob: true|false}`：仅 robbing 阶段轮到本人时可用。每次抢成功成为候选地主，公共倍率 ×2；最后候选成为地主。
+- `game.action {action: "reveal"}`：仅 bidding 阶段任何玩家可主动明牌，不受叫分回合限制；第一个成功明牌者立即成为地主，底分为 1、公共倍率 ×2，后续公开其剩余手牌。
+- `game.action {action: "double", factor: 1|2|4}`：地主确定后每人各选一次不加倍、加倍或超级加倍（无先后顺序），全员选择完再由地主首出。个人倍率不能重复修改。
+- `game.action {action: "play", cards: [0,1,...]}`：唯一牌 ID（0~51 为 3 到 2、每点四花色；52/53 为小王/大王），服务端验证回合、所有权、牌型与大小。炸弹或王炸每成功出一次公共倍率 ×2。
 - `game.action {action: "pass"}`：非首出可选择不出，两人连续不出，上一位出牌者重新首出。
-- 任一玩家出完，地主或农民阵营获胜；房主 game.start 重开。主动离开取消本局，回到 waiting，其余成员需重新准备。断线不移除座位。
-- 叫分仅用于确定地主，无资金或积分结算。
+- 任一玩家出完，地主或农民阵营获胜。地主赢且两农民都未成功出牌为春天；农民赢且地主仅成功出过一次为反春天；两种情况均使公共倍率 ×2。
+
+### 好友房虚拟积分
+
+- 首局三人均 0 分。`baseScore` 为首叫分（明牌为 1 分），`multiplier` 为公共倍率（抢地主、明牌、炸弹、王炸、春天/反春天乘积），`doubles` 为每位玩家个人倍率。
+- 每名农民与地主独立结算：分值 = 底分 × 公共倍率 × 地主个人倍率 × 本农民个人倍率。地主胜时各农民扣对应分、地主加两者之和；农民胜时反之。每局分数之和为 0，允许负分。
+- 快照 `roundScores` 是本局增减分，`scores` 是累计积分，`round` 为局数，`multipliers` 列出每次公共倍增原因，`spring` 标识春天类型。仅服务端结算一次，不接受客户端上传积分。
+- 房主重开保留积分，重置本局角色、牌、倍数、挑战；断线重连保留积分和当前牌局。任一成员主动离开则整桌回到 waiting，积分随牌局清零，其他成员重新准备。虚拟积分无货币价值，不提供投注。
 
 ## 真心话大冒险（`gameType: "truth"`）
 
 - 内置题库共 820 道题，分为 8 个场景：`family`（家庭类，60+60）、`classmate`（同学聚会类，60+60）、`friends`（好友爽玩类，60+60）、`crush`（暧昧类，60+60）、`icebreaker`（破冰新人类，60+60）、`workplace`（职场同事类，60+60）、`couple`（情侣类，25+25）、`holiday`（节日聚会类，25+25）；`mixed`（混合类）把 8 类题目全部混在一起抽（410+410）。
-- 建房时用 `room.create { "gameType": "truth", "category": "family" }` 选择题库分类（缺省 `mixed`，合法值 `mixed` / `family` / `classmate` / `friends` / `crush` / `icebreaker` / `workplace` / `couple` / `holiday`，非法值返回 `INVALID_CATEGORY`）；房间快照顶层会带 `category`。
+- 大厅仅选择玩法，建房默认 `mixed`，进入对局后由房主选择题库；旧协议仍接受 `room.create` 的 `category`（合法值 `mixed` / `family` / `classmate` / `friends` / `crush` / `icebreaker` / `workplace` / `couple` / `holiday`，非法值返回 `INVALID_CATEGORY`）；房间快照顶层会带 `category`。
 - 房主 `game.start {}` 开始：按当前分类筛题、洗牌并清空使用记录；`phase` 始终为 `playing`。`finished` 阶段或游戏中房主再次 `game.start` 即“重新洗牌”，清除抽卡历史和本局自定义题；`game.start { "category": "crush" }` 可切换到其他分类（重新洗牌并清空记录）。客户端不能通过 `questions` 覆盖内置题库。
 - 抽到的题只会来自当前分类（无分类的旧题与自定义题归入混合类，任何分类下都可抽到）；抽过的题不会重复，某类题抽完后自动重置该类的使用记录再抽。
 - 任意玩家可添加自定义题目，只加入**当前房间**的牌堆，不写回题库文件；自定义题跟随当前房间分类，同类型同文本的题目（去除首尾空格后）不可重复添加。

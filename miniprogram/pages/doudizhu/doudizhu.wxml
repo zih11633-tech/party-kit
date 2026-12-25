@@ -1,23 +1,52 @@
 <view class="page">
   <view class="panel">
+    <view class="field-label">第 {{round}} 局 · 底分 {{baseScore}} · 公共倍率 ×{{multiplier}}</view>
+    <view wx:if="{{multiplierText}}" class="field-label">{{multiplierText}}</view>
     <view wx:for="{{players}}" wx:key="playerId" class="player-row {{item.current ? 'current' : ''}}">
-      <text>{{item.nickname}} {{item.role}}</text><text>{{item.online ? '' : '离线 · '}}{{item.count}} 张</text>
+      <view><text>{{item.nickname}} {{item.role}}</text><text> · {{item.online ? '' : '离线 · '}}{{item.count}} 张 {{item.doubleText}}</text></view>
+      <text>{{item.score}} 分 <text wx:if="{{phase === 'finished'}}">({{item.deltaText}})</text></text>
     </view>
     <view class="field-label" wx:if="{{bottom.length}}">地主底牌</view>
-    <view class="cards"><view wx:for="{{bottom}}" wx:key="id" class="card {{item.red ? 'red' : ''}}">{{item.label}}{{item.suit}}</view></view>
+    <view class="cards" wx:if="{{bottom.length}}"><view wx:for="{{bottom}}" wx:key="id" class="card {{item.red ? 'red' : ''}}">{{item.label}}{{item.suit}}</view></view>
+    <view wx:if="{{revealedName}}">
+      <view class="field-label">{{revealedName}} 明牌（剩余手牌）</view>
+      <view class="cards"><view wx:for="{{revealedHand}}" wx:key="id" class="card {{item.red ? 'red' : ''}}">{{item.label}}{{item.suit}}</view></view>
+    </view>
+  </view>
+  <view class="panel">
+    <view class="player-row">
+      <text>真心话大冒险联动 · {{truthDare ? '开启' : '关闭'}}</text>
+      <switch wx:if="{{isHost}}" checked="{{truthDare}}" disabled="{{sending}}" bindchange="onTruthToggle" />
+    </view>
+    <view class="field-label">房主可随时调整，败方可自行选择或跳过</view>
   </view>
   <view class="panel" wx:if="{{phase === 'playing'}}">
-    <view class="field-label">{{isMyTurn ? '轮到你' : '等待 ' + turnName}} · {{stage === 'bidding' ? '叫地主' : '出牌'}}</view>
+    <view class="field-label">{{stageName}} <text wx:if="{{stage !== 'doubling'}}">· {{isMyTurn ? '轮到你' : '等待 ' + turnName}}</text></view>
     <view wx:if="{{stage === 'bidding'}}">
-      <view>当前最高叫分：{{highBid}}</view>
       <view class="buttons">
         <button size="mini" data-bid="0" disabled="{{!isMyTurn || sending}}" bindtap="onBid">不叫</button>
-        <button size="mini" data-bid="1" disabled="{{!isMyTurn || sending || highBid >= 1}}" bindtap="onBid">1 分</button>
-        <button size="mini" data-bid="2" disabled="{{!isMyTurn || sending || highBid >= 2}}" bindtap="onBid">2 分</button>
-        <button size="mini" data-bid="3" disabled="{{!isMyTurn || sending || highBid >= 3}}" bindtap="onBid">3 分</button>
+        <button size="mini" data-bid="1" disabled="{{!isMyTurn || sending}}" bindtap="onBid">叫 1 分</button>
+        <button size="mini" data-bid="2" disabled="{{!isMyTurn || sending}}" bindtap="onBid">叫 2 分</button>
+        <button size="mini" data-bid="3" disabled="{{!isMyTurn || sending}}" bindtap="onBid">叫 3 分（直接地主）</button>
+        <button size="mini" disabled="{{sending}}" bindtap="onReveal">明牌当地主 ×2</button>
       </view>
     </view>
-    <view wx:else>
+    <view wx:elif="{{stage === 'robbing'}}">
+      <view>当前候选地主：{{candidateName}} · 每次抢地主倍率 ×2</view>
+      <view class="buttons">
+        <button size="mini" data-rob="yes" disabled="{{!isMyTurn || sending}}" bindtap="onRob">抢地主</button>
+        <button size="mini" data-rob="no" disabled="{{!isMyTurn || sending}}" bindtap="onRob">不抢</button>
+      </view>
+    </view>
+    <view wx:elif="{{stage === 'doubling'}}">
+      <view>{{canDouble ? '选择本局个人倍率' : '已选择 ×' + myDouble + '，等待其他玩家'}}</view>
+      <view class="buttons">
+        <button size="mini" data-factor="1" disabled="{{!canDouble || sending}}" bindtap="onDouble">不加倍</button>
+        <button size="mini" data-factor="2" disabled="{{!canDouble || sending}}" bindtap="onDouble">加倍 ×2</button>
+        <button size="mini" data-factor="4" disabled="{{!canDouble || sending}}" bindtap="onDouble">超级加倍 ×4</button>
+      </view>
+    </view>
+    <view wx:elif="{{stage === 'cards'}}">
       <view>{{lastCards.length ? lastName + ' 出牌' : '新一轮，首出任选合法牌型'}}</view>
       <view class="cards"><view wx:for="{{lastCards}}" wx:key="id" class="card {{item.red ? 'red' : ''}}">{{item.label}}{{item.suit}}</view></view>
     </view>
@@ -33,8 +62,25 @@
     </view>
   </view>
   <view class="panel" wx:if="{{phase === 'finished'}}">
-    <view class="field-label">{{winnerText}}</view>
-    <button wx:if="{{isHost}}" class="btn btn-primary" disabled="{{sending}}" bindtap="onRestart">再来一局</button>
+    <view class="field-label">{{winnerText}} {{springText}}</view>
+    <view wx:for="{{players}}" wx:key="playerId" class="player-row">
+      <text>{{item.nickname}}</text><text>本局 {{item.deltaText}} · 总分 {{item.score}}</text>
+    </view>
+    <view wx:if="{{challenges.length}}">
+      <view class="field-label">败方真心话大冒险</view>
+      <view wx:for="{{challenges}}" wx:key="playerId" class="challenge-row">
+        <text>{{item.name}}：</text>
+        <text wx:if="{{item.status === 'drawn'}}">{{item.kind === 'truth' ? '真心话' : '大冒险'}} · {{item.text}}</text>
+        <text wx:elif="{{item.status === 'skipped'}}">已跳过</text>
+        <text wx:else>{{truthDare ? '待选择' : '联动已关闭'}}</text>
+      </view>
+      <view wx:if="{{canChooseChallenge}}" class="buttons">
+        <button size="mini" data-kind="truth" disabled="{{sending}}" bindtap="onChallengeChoose">真心话</button>
+        <button size="mini" data-kind="dare" disabled="{{sending}}" bindtap="onChallengeChoose">大冒险</button>
+        <button size="mini" data-kind="skip" disabled="{{sending}}" bindtap="onChallengeChoose">跳过</button>
+      </view>
+    </view>
+    <button wx:if="{{isHost}}" class="btn btn-primary" disabled="{{sending}}" bindtap="onRestart">再来一局（保留积分）</button>
   </view>
   <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
 </view>

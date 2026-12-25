@@ -418,14 +418,18 @@ class RoomManager:
                 config = payload
             if room.game_type == "werewolf" and not config and room.werewolf_setup is not None:
                 config = room.werewolf_setup
-            if room.game_type == "bomb" and room.game and not config:
+            if room.game_type == "bomb" and room.game:
                 # 重开沿用上局起始区间，不使用已经收缩后的 low/high。
                 config = {
                     "low": room.game.get("initialLow", bomb.DEFAULT_LOW),
                     "high": room.game.get("initialHigh", bomb.DEFAULT_HIGH),
                     "truthDare": room.game.get("truthDare", False),
+                    **config,
                 }
-            room.game = module.start_game(room.player_ids(), room.host_id, config)
+            if room.game_type == "doudizhu":
+                room.game = doudizhu.start_game(room.player_ids(), room.host_id, config, previous=room.game)
+            else:
+                room.game = module.start_game(room.player_ids(), room.host_id, config)
             if room.game_type == "werewolf":
                 room.werewolf_setup = room.game["setup"]
             if room.game_type == "truth":
@@ -452,8 +456,17 @@ class RoomManager:
                 room.updated_at = time.time()
                 await self._broadcast_state(room, websocket, seq)
                 return
-            if room.game_type == "bomb" and room.phase == "finished" and action == "challenge.choose":
-                bomb.choose_challenge(room.game, player.player_id, payload)
+            if room.game_type in ("bomb", "doudizhu") and action == "challenge.toggle":
+                if player.player_id != room.host_id:
+                    raise RoomError("NOT_HOST", "只有房主可以调整联动")
+                if room.phase not in ("playing", "finished") or not room.game:
+                    raise RoomError("GAME_NOT_PLAYING", "尚未开始对局")
+                GAME_MODULES[room.game_type].set_linkage(room.game, payload.get("enabled"))
+                room.updated_at = time.time()
+                await self._broadcast_state(room, websocket, seq)
+                return
+            if room.game_type in ("bomb", "doudizhu") and room.phase == "finished" and action == "challenge.choose":
+                GAME_MODULES[room.game_type].choose_challenge(room.game, player.player_id, payload)
                 room.updated_at = time.time()
                 await self._broadcast_state(room, websocket, seq)
                 return

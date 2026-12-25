@@ -32,8 +32,8 @@ Page({
     initialLow: 1,
     initialHigh: 100,
     challenge: null,
+    truthDare: false,
     canChooseChallenge: false,
-    restartTruthDare: false,
     restartLow: '1',
     restartHigh: '100',
     restartRangeError: '',
@@ -141,13 +141,13 @@ Page({
     const resetDraft = state.phase === 'playing' || this.data.phase !== 'finished';
     const restartPatch = resetDraft ? {
       restartLow: String(initialLow), restartHigh: String(initialHigh), restartRangeError: '',
-      restartTruthDare: !!game.truthDare,
     } : {};
     this.setData({
       initialLow,
       initialHigh,
       challenge: game.challenge || null,
-      canChooseChallenge: !!(game.challenge && game.challenge.status === "pending" && game.challenge.playerId === myPlayerId),
+      truthDare: !!game.truthDare,
+      canChooseChallenge: !!(game.truthDare && game.challenge && game.challenge.status === "pending" && game.challenge.playerId === myPlayerId),
       ...restartPatch,
       guessInput: state.phase === 'playing' && this.data.phase === 'finished' ? '' : this.data.guessInput,
       low: game.low != null ? game.low : 1,
@@ -208,8 +208,14 @@ Page({
     });
   },
 
-  onRestartTruthToggle(e) {
-    if (this.data.isHost && this.data.phase === 'finished') this.setData({ restartTruthDare: !!e.detail.value });
+  onTruthToggle(e) {
+    if (!this.data.isHost || this.data.sending) return;
+    const enabled = !!e.detail.value;
+    this.setData({ sending: true });
+    ws.send('game.action', { action: 'challenge.toggle', enabled }).catch(error => {
+      this.setData({ sending: false });
+      showLocalError(error, '联动设置失败');
+    });
   },
 
   onRestartRangeInput(e) {
@@ -231,7 +237,7 @@ Page({
       return;
     }
     this.setData({ sending: true });
-    ws.send('game.start', { low: range.low, high: range.high, truthDare: !!this.data.restartTruthDare }).catch((error) => {
+    ws.send('game.start', { low: range.low, high: range.high, truthDare: !!this.data.truthDare }).catch((error) => {
       this.setData({ sending: false });
       showLocalError(error, '操作失败');
     });
