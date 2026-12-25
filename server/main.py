@@ -5,15 +5,19 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+from pathlib import Path
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from typing import Any
 
 from anyio import CancelScope
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 
 from .games import bomb, truth, werewolf, doudizhu, blackjack, board_common, bluff
 from .room_manager import RoomError, RoomManager
+from .room_store import RoomStore
 from .ws_manager import manager as connections
 
 GAME_ERRORS = (RoomError, bomb.GameError, truth.GameError, werewolf.GameError, doudizhu.GameError, blackjack.GameError, board_common.GameError, bluff.GameError)
@@ -28,14 +32,20 @@ WS_IDLE_SECONDS = 70
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await rooms.open()
     task = asyncio.create_task(rooms.run_timers())
     try:
         yield
     finally:
         task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
-        await rooms.stop_xiangqi_tasks()
+        try:
+            with suppress(asyncio.CancelledError):
+                await task
+        finally:
+            try:
+                await rooms.stop_xiangqi_tasks()
+            finally:
+                await rooms.close()
 
 
 app = FastAPI(
@@ -45,7 +55,16 @@ app = FastAPI(
     version=APP_VERSION,
 )
 
-rooms = RoomManager()
+def _default_rooms():
+    # Tests explicitly inject in-memory managers. Normal server launches default
+    # to durable local SQLite. Use a single uvicorn worker per DB file.
+    path = os.environ.get("PARTY_KIT_ROOM_DB")
+    if path == ":memory:":
+        return RoomManager()
+    return RoomManager(RoomStore(path or Path(__file__).resolve().parent / "data" / "rooms.sqlite3"))
+
+
+rooms = _default_rooms()
 
 
 def now_ms() -> int:
@@ -68,7 +87,9 @@ async def index() -> dict[str, str]:
 
 
 @app.get("/health", tags=["system"])
-async def health() -> dict[str, str]:
+async def health():
+    if rooms.store is not None and not rooms.store.available:
+        return JSONResponse({"status": "storage_unavailable"}, status_code=503)
     return {"status": "ok"}
 
 
@@ -221,4 +242,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             try:
                 await connections.disconnect(websocket)
             finally:
-                await rooms.disconnect(websocket)
+                try:
+                    await rooms.disconnect(websocket)
+                except RoomError as exc:
+                    if exc.code != "STORAGE_UNAVAILABLE":
+                        raise
+                    logger.warning("数据库不可用，断开连接时未继续修改房间")

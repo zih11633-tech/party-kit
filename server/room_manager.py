@@ -1,6 +1,6 @@
 """房间管理：建房、加入、离开、准备、开始与数字炸弹动作。
 
-所有修改房间状态的方法都在 self._lock 内执行，并在变更后广播个性化 state 快照。
+每间房独立串行化状态变更；跨房入座按房号顺序加锁。状态提交后广播个性化快照。
 """
 
 from __future__ import annotations
@@ -12,18 +12,22 @@ import secrets
 import threading
 import time
 import uuid
+import weakref
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import WebSocket
 
 from .games import bomb, truth, werewolf, doudizhu, blackjack, gomoku, xiangqi, bluff
+from .room_store import RoomStore, StoreError
 
 logger = logging.getLogger(__name__)
 TIMER_POLL_SECONDS = 0.2
 STATE_SEND_TIMEOUT = 1.5
 SOCKET_CLOSE_TIMEOUT = 0.25
 OFFLINE_GRACE_SECONDS = 60
+RECOVERY_GRACE_SECONDS = 15 * 60
 
 MAX_PLAYERS = 9
 WEREWOLF_MAX_ROOM_PLAYERS = werewolf.MAX_ROLE_PLAYERS
@@ -68,6 +72,7 @@ class Player:
     websocket: WebSocket | None = None
     bot: bool = False
     offline_since: float | None = None
+    recovery_until: float | None = None
 
 
 @dataclass
@@ -99,6 +104,7 @@ class Room:
     category: str = truth.MIXED
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False, compare=False)
 
     def find_player(self, player_id: str) -> Player | None:
         for player in self.players:
@@ -111,14 +117,128 @@ class Room:
 
 
 class RoomManager:
-    def __init__(self) -> None:
+    def __init__(self, store: RoomStore | None = None) -> None:
+        self.store = store
         self._rooms: dict[str, Room] = {}
         self._sessions: dict[WebSocket, tuple[str, str]] = {}
-        self._lock = asyncio.Lock()
+        self._socket_locks = weakref.WeakKeyDictionary()
+        self._timer_tasks: dict[str, asyncio.Task] = {}
+        self._ai_slots = asyncio.Semaphore(4)
         self._xiangqi_tasks: dict[str, asyncio.Task] = {}
         self._xiangqi_searches: dict[str, tuple[Room, dict, str, threading.Event]] = {}
         # Prevent a busy server from spawning an unbounded number of search threads.
         self._xiangqi_slots = asyncio.Semaphore(2)
+
+    # ---------- 持久化与并发边界 ----------
+
+    # 白名单：绝不把实时 game / socket / 单调时钟 / 搜索对象写入数据库。
+    _STORED_FIELDS = (
+        "room_id", "game_type", "host_id", "werewolf_setup", "blackjack_capacity",
+        "card_scores", "completed_card_rounds", "card_config", "last_card_dealer_id",
+        "card_archive", "game_configs", "round_history", "game_rounds", "player_stats",
+        "game_epoch", "category", "created_at", "updated_at",
+    )
+
+    @classmethod
+    def _checkpoint(cls, room):
+        snapshot = {k: copy.deepcopy(getattr(room, k)) for k in cls._STORED_FIELDS}
+        snapshot["players"] = [
+            {"player_id": p.player_id, "nickname": p.nickname,
+             "token": p.token, "bot": p.bot} for p in room.players
+        ]
+        snapshot["version"] = 1
+        return snapshot
+
+    async def open(self):
+        if self.store is None:
+            return
+        try:
+            rows = await self.store.open()
+            restored = {}
+            now = time.monotonic()
+            for row in rows:
+                if row["version"] != 1 or row["game_type"] not in SUPPORTED_GAMES:
+                    raise StoreError("不支持的房间快照版本或玩法")
+                room = Room(**{k: row[k] for k in self._STORED_FIELDS})
+                room.players = [Player(**p, online=p["bot"],
+                                       ready=p["bot"] or p["player_id"] == room.host_id,
+                                       offline_since=None if p["bot"] else now,
+                                       recovery_until=None if p["bot"] else now + RECOVERY_GRACE_SECONDS)
+                                for p in row["players"]]
+                if not any(not p.bot and p.player_id == room.host_id for p in room.players):
+                    raise StoreError("房间快照缺少有效房主")
+                # 不恢复未结算手牌、身份、棋盘或旧倒计时，避免复盘泄密/重复结算；
+                # 房号、座位、配置、机器人、已结算历史和积分保持不变。
+                room.game_epoch += 1
+                room.updated_at = time.time()
+                restored[room.room_id] = room
+            self._rooms = restored
+            self._sessions.clear()
+        except BaseException:
+            await self.store.close()
+            raise
+
+    async def close(self):
+        if self.store is not None:
+            await self.store.close()
+
+    def _check_storage(self):
+        if self.store is not None:
+            try:
+                self.store.check()
+            except StoreError as exc:
+                raise RoomError("STORAGE_UNAVAILABLE", str(exc)) from exc
+
+    async def _persist(self, room):
+        if self.store is not None:
+            try:
+                await self.store.save(self._checkpoint(room))
+            except StoreError as exc:
+                logger.exception("房间 %s 持久化失败", room.room_id)
+                raise RoomError("STORAGE_UNAVAILABLE", str(exc)) from exc
+
+    async def _delete_room(self, room):
+        if self.store is not None:
+            try:
+                await self.store.delete(room.room_id)
+            except StoreError as exc:
+                logger.exception("房间 %s 删除持久化失败", room.room_id)
+                raise RoomError("STORAGE_UNAVAILABLE", str(exc)) from exc
+        if self._rooms.get(room.room_id) is room:
+            self._rooms.pop(room.room_id)
+
+    def _socket_lock(self, websocket):
+        # 同一个连接上的成员操作串行；弱引用避免断线后积累锁。
+        return self._socket_locks.setdefault(websocket, asyncio.Lock())
+
+    @asynccontextmanager
+    async def _membership(self, websocket, target_id=None):
+        async with self._socket_lock(websocket):
+            self._check_storage()
+            binding = self._sessions.get(websocket)
+            room_ids = {target_id, binding[0] if binding else None} - {None}
+            rooms = {rid: self._rooms.get(rid) for rid in room_ids}
+            async with AsyncExitStack() as stack:
+                for rid in sorted(rooms):
+                    room = rooms[rid]
+                    if room is not None:
+                        await stack.enter_async_context(room.lock)
+                self._check_storage()
+                # ID 可能在等待锁期间删除或重用，不能误操作新房。
+                target = rooms.get(target_id)
+                yield target if self._rooms.get(target_id) is target else None
+
+    @asynccontextmanager
+    async def _locked_session(self, websocket):
+        async with self._socket_lock(websocket):
+            self._check_storage()
+            room, member = self._session(websocket)
+            async with room.lock:
+                self._check_storage()
+                current_room, current_member = self._session(websocket)
+                if current_room is not room or current_member is not member:
+                    raise RoomError("NOT_IN_ROOM", "房间座位已变化")
+                yield room, member
 
     # ---------- 工具方法 ----------
 
@@ -417,9 +537,11 @@ class RoomManager:
         websocket = player.websocket
         if websocket is None or not player.online:
             return False
+        await self._persist(room)
         if not await self._try_send(websocket, self._packet(room, player, seq)):
             self._mark_offline(room, player)
             await self._close_stalled(websocket)
+            await self._persist(room)
             return True
         return False
 
@@ -429,6 +551,7 @@ class RoomManager:
         # 同一张状态先按各人视角构造，再并行发送。慢座位有确定的超时，
         # 不能让所有其他座位依次等待一个网络 I/O。失败标记后再同步名单。
         while True:
+            await self._persist(room)
             peers = [(p, p.websocket) for p in room.players if p.websocket is not None and p.online]
             packets = [self._packet(room, p, seq if requester is ws else None) for p, ws in peers]
             outcomes = await asyncio.gather(*(self._try_send(ws, msg) for (_, ws), msg in zip(peers, packets)))
@@ -443,20 +566,11 @@ class RoomManager:
     async def _expire_offline_locked(self, room: Room) -> None:
         now = time.monotonic()
         for player in list(room.players):
-            if (not player.bot and not player.online and player.offline_since is not None
-                    and now - player.offline_since >= OFFLINE_GRACE_SECONDS):
+            if player.bot or player.online or player.offline_since is None:
+                continue
+            deadline = player.recovery_until if player.recovery_until is not None else player.offline_since + OFFLINE_GRACE_SECONDS
+            if now >= deadline:
                 await self._remove_player_locked(room, player)
-
-    def _cleanup_idle_rooms(self) -> None:
-        now = time.time()
-        stale = [
-            room_id
-            for room_id, room in self._rooms.items()
-            if now - room.updated_at > ROOM_TTL_SECONDS
-            and not any(player.online and not player.bot for player in room.players)
-        ]
-        for room_id in stale:
-            self._rooms.pop(room_id, None)
 
     def _xiangqi_ai_current(self, room: Room, game: dict, turn_id: str) -> bool:
         return (self._rooms.get(room.room_id) is room and room.game_type == "xiangqi"
@@ -468,7 +582,8 @@ class RoomManager:
         """Search a private position off the event loop and outside the room lock."""
         try:
             async with self._xiangqi_slots:
-                async with self._lock:
+                async with room.lock:
+                    self._check_storage()
                     if cancel.is_set() or not self._xiangqi_ai_current(room, game, turn_id):
                         return
                     snapshot = {
@@ -488,9 +603,10 @@ class RoomManager:
                     if snapshot["aiLevel"] == "master":
                         snapshot["aiEngine"] = "fallback"
                     move = None
-                async with self._lock:
+                async with room.lock:
                     # A resignation, departure, restart, or disconnect might have
                     # changed the room while this worker was thinking.
+                    self._check_storage()
                     if cancel.is_set() or not self._xiangqi_ai_current(room, game, turn_id):
                         return
                     side = game["currentSide"]
@@ -537,7 +653,7 @@ class RoomManager:
         if not any(p.online and not p.bot for p in room.players):
             return False
         if room.game_type == "xiangqi":
-            # Do not await expensive search under the global room lock.
+            # 象棋搜索期间不持有本房锁，允许认输和重连。
             if xiangqi.common.ai_due(room.game) and room.room_id not in self._xiangqi_tasks:
                 cancel = threading.Event()
                 turn = room.game["turnId"]
@@ -545,7 +661,25 @@ class RoomManager:
                 self._xiangqi_tasks[room.room_id] = asyncio.create_task(
                     self._run_xiangqi_ai(room, room.game, turn, cancel))
             return False
-        phase = GAME_MODULES[room.game_type].expire_turn(room.game, room.player_ids())
+        kind, game = room.game_type, room.game
+        module = GAME_MODULES[kind]
+        if kind in ("doudizhu", "gomoku"):
+            if kind == "doudizhu":
+                due = doudizhu.expired(game) or (game["stage"] == "doubling" and any(
+                    p not in game["doubles"] for p in game.get("offlineAutoIds", [])))
+            else:
+                due = gomoku.common.ai_due(game)
+            if not due:
+                return False
+            snapshot = copy.deepcopy(game)
+            async with self._ai_slots:
+                phase = await asyncio.to_thread(module.expire_turn, snapshot, room.player_ids())
+            if phase is not None:
+                # 保留 game 字典身份；只有本房锁拥有者提交结果。
+                game.clear()
+                game.update(snapshot)
+        else:
+            phase = module.expire_turn(game, room.player_ids())
         if phase is None:
             return False
         room.phase = phase
@@ -555,29 +689,82 @@ class RoomManager:
         await self._broadcast_state(room)
         return True
 
+    async def _tick_room(self, room):
+        async with room.lock:
+            if self._rooms.get(room.room_id) is not room:
+                return
+            self._check_storage()
+            if time.time() - room.updated_at > ROOM_TTL_SECONDS and not any(
+                    p.online and not p.bot for p in room.players):
+                await self._delete_room(room)
+                return
+            await self._expire_offline_locked(room)
+            if self._rooms.get(room.room_id) is room:
+                await self._expire_timed_locked(room)
+
+    async def _safe_tick(self, room):
+        try:
+            await self._tick_room(room)
+        except RoomError as exc:
+            if exc.code != "STORAGE_UNAVAILABLE":
+                logger.exception("房间 %s 定时动作异常", room.room_id)
+        except Exception:
+            logger.exception("房间 %s 定时动作异常", room.room_id)
+
+    def _cancel_stale_searches(self):
+        for room, game, turn, cancel in list(self._xiangqi_searches.values()):
+            if not self._xiangqi_ai_current(room, game, turn):
+                cancel.set()
+
     async def tick_timers(self) -> None:
-        """每间房仍线性化清理及超时动作，但不把所有房间的广播串进同一次锁。"""
-        async with self._lock:
-            self._cleanup_idle_rooms()
-            for room, game, turn, cancel in self._xiangqi_searches.values():
-                if not self._xiangqi_ai_current(room, game, turn):
-                    cancel.set()
-            rooms = list(self._rooms.values())
-        for room in rooms:
-            async with self._lock:
-                if self._rooms.get(room.room_id) is not room:
-                    continue
-                try:
-                    await self._expire_offline_locked(room)
-                    if self._rooms.get(room.room_id) is room:
-                        await self._expire_timed_locked(room)
-                except Exception:
-                    logger.exception("牌桌房间 %s 超时动作异常", room.room_id)
+        """测试/维护入口：并行扫描，并等待本轮各房处理完毕。"""
+        self._cancel_stale_searches()
+        await asyncio.gather(*(self._safe_tick(room) for room in list(self._rooms.values())))
+
+    @staticmethod
+    def _needs_tick(room):
+        if any(not p.bot and not p.online for p in room.players):
+            now = time.monotonic()
+            if any(not p.bot and not p.online and p.offline_since is not None and
+                   now >= (p.recovery_until if p.recovery_until is not None
+                           else p.offline_since + OFFLINE_GRACE_SECONDS) for p in room.players):
+                return True
+            if time.time() - room.updated_at > ROOM_TTL_SECONDS and not any(
+                    p.online and not p.bot for p in room.players):
+                return True
+        if room.game_type not in TIMED_GAMES or room.phase != "playing" or not room.game:
+            return False
+        if not any(p.online and not p.bot for p in room.players):
+            return False
+        game = room.game
+        if room.game_type == "doudizhu" and game["stage"] == "doubling" and any(
+                p not in game["doubles"] for p in game.get("offlineAutoIds", [])):
+            return True
+        deadline = game.get("deadlineAt")
+        # All current timer modules expose their own clock, board games use common.
+        clock = xiangqi.common if room.game_type in BOARD_GAMES else GAME_MODULES[room.game_type]
+        return deadline is not None and clock.now_ms() >= deadline
 
     async def run_timers(self) -> None:
-        while True:
-            await asyncio.sleep(TIMER_POLL_SECONDS)
-            await self.tick_timers()
+        try:
+            while True:
+                await asyncio.sleep(TIMER_POLL_SECONDS)
+                self._cancel_stale_searches()
+                for rid, task in list(self._timer_tasks.items()):
+                    if task.done():
+                        task.result()
+                        self._timer_tasks.pop(rid, None)
+                # 某间房慢发送或 AI 计算不会拖延下一轮扫描其他房间。
+                if self.store is not None and self.store.failed:
+                    continue
+                for room in list(self._rooms.values()):
+                    if (room.room_id not in self._timer_tasks and not room.lock.locked()
+                            and self._needs_tick(room)):
+                        self._timer_tasks[room.room_id] = asyncio.create_task(self._safe_tick(room))
+        finally:
+            if self._timer_tasks:
+                await asyncio.gather(*self._timer_tasks.values(), return_exceptions=True)
+                self._timer_tasks.clear()
 
     # ---------- 房间操作 ----------
 
@@ -594,8 +781,7 @@ class RoomManager:
             raise RoomError("UNSUPPORTED_GAME", "暂不支持该玩法")
         # 真心话题库分类：缺省混合类，非法值直接拒绝（不影响其他玩法）
         room_category = truth.normalize_category(category) if game_type == "truth" else truth.MIXED
-        async with self._lock:
-            self._cleanup_idle_rooms()
+        async with self._membership(websocket):
             if websocket in self._sessions:
                 await self._leave_locked(websocket)
             room = Room(
@@ -608,9 +794,10 @@ class RoomManager:
             room.host_id = host.player_id
             room.players.append(host)
             host.websocket = websocket
-            self._rooms[room.room_id] = room
-            self._bind(websocket, room.room_id, host.player_id)
-            await self._send_state(room, host, seq)
+            async with room.lock:
+                self._rooms[room.room_id] = room
+                self._bind(websocket, room.room_id, host.player_id)
+                await self._send_state(room, host, seq)
 
     async def join_room(
         self,
@@ -624,14 +811,16 @@ class RoomManager:
             raise RoomError("INVALID_ROOM_ID", "房间号不能为空")
         room_id = room_id.strip()
         clean_nickname = self._clean_optional_nickname(nickname)
-        async with self._lock:
-            self._cleanup_idle_rooms()
-            room = self._rooms.get(room_id)
+        async with self._membership(websocket, room_id) as room:
             if room is None:
                 raise RoomError("ROOM_NOT_FOUND", "房间不存在或已关闭")
 
+            if time.time() - room.updated_at > ROOM_TTL_SECONDS and not any(
+                    p.online and not p.bot for p in room.players):
+                await self._delete_room(room)
+                raise RoomError("ROOM_NOT_FOUND", "房间不存在或已关闭")
             await self._expire_offline_locked(room)
-            if room_id not in self._rooms:
+            if self._rooms.get(room_id) is not room:
                 raise RoomError("ROOM_NOT_FOUND", "房间不存在或已关闭")
             # 1) 重连优先：token 命中已有玩家则恢复原座位（不能先离开再查 token）
             if token is not None:
@@ -699,6 +888,7 @@ class RoomManager:
         player.websocket = websocket
         player.online = True
         player.offline_since = None
+        player.recovery_until = None
         if was_offline and room.game and room.game_type in TIMED_GAMES:
             for key in ("offlineAutoIds", "autoPlayers"):
                 controlled = room.game.get(key, [])
@@ -714,14 +904,14 @@ class RoomManager:
         await self._broadcast_state(room, websocket, seq)
 
     async def leave_room(self, websocket: WebSocket, room_id: Any = None, token: Any = None) -> None:
-        async with self._lock:
-            if room_id is None and token is None:
+        if room_id is None and token is None:
+            async with self._membership(websocket):
                 await self._leave_locked(websocket)
-                return
-            # 定向退出可从新连接恢复发送，不需要先重连入座；重试幂等。
-            if not isinstance(room_id, str) or not room_id or not isinstance(token, str) or not token:
-                raise RoomError("INVALID_TOKEN", "退出需要房间号和有效凭证")
-            room = self._rooms.get(room_id)
+            return
+        if not isinstance(room_id, str) or not room_id or not isinstance(token, str) or not token:
+            raise RoomError("INVALID_TOKEN", "退出需要房间号和有效凭证")
+        # 定向退出可从新连接发送，重试幂等。
+        async with self._membership(websocket, room_id) as room:
             if room is not None:
                 player = next((p for p in room.players if not p.bot and p.token == token), None)
                 if player is not None:
@@ -755,7 +945,7 @@ class RoomManager:
         if room.game_type in CARD_GAMES:
             self._prune_card_scores(room)
         if not room.players:
-            self._rooms.pop(room.room_id, None)
+            await self._delete_room(room)
             return
         if room.host_id == player.player_id:
             # 优先转移给在线玩家，避免立即交给一个断线座位。
@@ -780,7 +970,7 @@ class RoomManager:
 
     async def disconnect(self, websocket: WebSocket) -> None:
         """连接断开：保留座位并标记离线，等待重连。"""
-        async with self._lock:
+        async with self._membership(websocket):
             binding = self._sessions.pop(websocket, None)
             if binding is None:
                 return
@@ -795,8 +985,7 @@ class RoomManager:
             await self._broadcast_state(room)
 
     async def switch_game(self, websocket: WebSocket, payload: dict, seq=None) -> None:
-        async with self._lock:
-            room, player = self._session(websocket)
+        async with self._locked_session(websocket) as (room, player):
             self._guard_context(room, player, payload)
             if player.player_id != room.host_id:
                 raise RoomError("NOT_HOST", "只有房主可以切换玩法")
@@ -850,8 +1039,7 @@ class RoomManager:
             await self._broadcast_state(room, websocket, seq)
 
     async def manage_player(self, websocket: WebSocket, payload: dict, seq=None, *, transfer=False) -> None:
-        async with self._lock:
-            room, actor = self._session(websocket)
+        async with self._locked_session(websocket) as (room, actor):
             self._guard_context(room, actor, payload)
             if actor.player_id != room.host_id:
                 raise RoomError("NOT_HOST", "只有房主可以管理成员")
@@ -878,8 +1066,7 @@ class RoomManager:
                     await self._close_stalled(removed_ws)
 
     async def configure_room(self, websocket: WebSocket, payload: dict[str, Any], seq: int | None = None) -> None:
-        async with self._lock:
-            room, player = self._session(websocket)
+        async with self._locked_session(websocket) as (room, player):
             self._guard_context(room, player, payload)
             if player.player_id != room.host_id:
                 raise RoomError("NOT_HOST", "只有房主可以修改房间人数")
@@ -914,8 +1101,7 @@ class RoomManager:
     async def set_ready(self, websocket: WebSocket, ready: Any, seq: int | None = None, *, context=None) -> None:
         if not isinstance(ready, bool):
             raise RoomError("INVALID_MESSAGE", "ready 必须是布尔值")
-        async with self._lock:
-            room, player = self._session(websocket)
+        async with self._locked_session(websocket) as (room, player):
             self._guard_context(room, player, context or {})
             if room.phase != "waiting":
                 raise RoomError("ROOM_PLAYING", "游戏进行中不能修改准备状态")
@@ -926,8 +1112,7 @@ class RoomManager:
             await self._broadcast_state(room, websocket, seq)
 
     async def start_game(self, websocket: WebSocket, payload: dict[str, Any], seq: int | None = None) -> None:
-        async with self._lock:
-            room, player = self._session(websocket)
+        async with self._locked_session(websocket) as (room, player):
             self._guard_context(room, player, payload)
             if player.player_id != room.host_id:
                 raise RoomError("NOT_HOST", "只有房主可以开始游戏")
@@ -1032,8 +1217,7 @@ class RoomManager:
 
     async def game_hint(self, websocket: WebSocket, payload: dict, seq=None) -> None:
         from .games.doudizhu_ai import choose_action
-        async with self._lock:
-            room, player = self._session(websocket)
+        async with self._locked_session(websocket) as (room, player):
             self._guard_context(room, player, payload)
             g = room.game
             if room.game_type != "doudizhu" or room.phase != "playing" or g.get("stage") != "cards":
@@ -1042,8 +1226,13 @@ class RoomManager:
                 raise RoomError("STALE_TURN", "本回合已经结束")
             if g["currentPlayerId"] != player.player_id or player.player_id in g["autoPlayers"]:
                 raise RoomError("NOT_YOUR_TURN", "只有当前手动出牌者可以获取提示")
-            action, data = choose_action(g["hands"][player.player_id], g["lastPlay"], player.player_id,
-                                         g["landlordId"], level="hard", counts={p: len(h) for p,h in g["hands"].items()})
+            async with self._ai_slots:
+                action, data = await asyncio.to_thread(
+                    choose_action, list(g["hands"][player.player_id]), copy.deepcopy(g["lastPlay"]),
+                    player.player_id, g["landlordId"], level="hard",
+                    counts={p: len(h) for p,h in g["hands"].items()})
+            if doudizhu.expired(g):
+                raise RoomError("STALE_TURN", "本回合已经结束")
             if not await self._try_send(websocket, {"type": "game.hint", "seq": seq, "ts": int(time.time()*1000),
                                        "payload": {"roomId": room.room_id, "turnId": g["turnId"],
                                                    "action": action, **data}}):
@@ -1054,8 +1243,7 @@ class RoomManager:
     async def game_action(
         self, websocket: WebSocket, action: Any, payload: dict[str, Any], seq: int | None = None
     ) -> None:
-        async with self._lock:
-            room, player = self._session(websocket)
+        async with self._locked_session(websocket) as (room, player):
             self._guard_context(room, player, payload)
             if room.game_type in TIMED_GAMES and room.phase == "playing":
                 advanced = await self._expire_timed_locked(room)

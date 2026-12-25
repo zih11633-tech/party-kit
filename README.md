@@ -41,14 +41,20 @@
 - [ ] **待人工确认**：微信开发者工具 / 真机联调（M1 见 `docs/M1_ACCEPTANCE.md`，M2 见 `docs/M2_ACCEPTANCE.md`）
 - [ ] **待用户操作**：注册个人主体小程序并将真实 AppID 写入 `miniprogram/project.config.json`
 
-> 当前状态：8 个联机玩法与 1 个本地单人工具已实现，房间管理、AI 补位、玩法切换、独立积分及战绩已进入稳定性验收阶段；正式上线、美术、持久化及真实设备弱网验收仍待后续推进。
+> 当前状态：8 个联机玩法与 1 个本地单人工具已实现，房间管理、AI 补位、玩法切换、独立积分及战绩已进入稳定性验收阶段；已完成本地并发压测与 SQLite 房间恢复；正式上线、美术及真实设备弱网验收仍待后续推进。
 
 ## 技术栈
 
 - 小程序端：原生微信小程序（JavaScript）
 - 后端：Python 3.10 + FastAPI + uvicorn
 - 实时通信：原生 WebSocket，自定义 JSON 协议（不使用 socket.io）
-- 状态与持久化：房间状态先放内存，SQLite 使用 aiosqlite
+- 状态与持久化：内存对局状态机＋每房独立锁；SQLite（标准库 sqlite3、WAL、单写线程）保存房间配置、座位与已结算积分。
+
+## 房间数据与压力测试
+
+正常启动默认创建 `server/data/rooms.sqlite3`，不需要另外安装数据库。仅运行一个 uvicorn worker；数据库与重连 token 不可提交到 GitHub。服务端重启后恢复原房号、成员、配置和已结算积分/战绩，未结算局安全取消并返回等待状态；恢复座位保留 15 分钟。
+
+详见 [并发与持久化验收](docs/CONCURRENCY_PERSISTENCE.md)，包括独立的真实 WebSocket 压测、强制终止恢复测试及数据库备份注意事项。
 
 ## 本地启动后端（Windows PowerShell）
 

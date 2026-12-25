@@ -42,8 +42,8 @@
 | 小程序端 | **原生微信小程序（JS）** | 不用 Taro/uni-app；体积小、资料多、排错成本低 |
 | 后端 | **Python FastAPI + uvicorn** | 单进程 1 worker（WebSocket 有状态） |
 | 实时通信 | **原生 WebSocket** | 自定义 JSON 协议；**禁止 socket.io**（小程序不支持） |
-| 房间状态 | 内存 dict + `asyncio.Lock` | 小规模使用足够，先跑通再谈扩展 |
-| 持久化 | **SQLite（aiosqlite）** | 题库、自定义题目、简单记录 |
+| 房间状态 | 内存 dict + 每房间 `asyncio.Lock` | 同房串行、不同房独立；跨房按房号加锁 |
+| 持久化 | **SQLite（sqlite3 / WAL）** | 房间座位、配置、已结算积分和最近战绩；独立写线程 |
 | 登录 | 微信 `wx.login` → 后端 `jscode2session` 换 openid | M1 阶段可先匿名昵称，AppID 就绪后补齐 |
 | 部署 | 云服务器 + 已备案域名 + Nginx 443 反代 → `127.0.0.1:8000` | wss 必须 443 端口；SSL 用 Let's Encrypt |
 | 开发环境 | conda 环境 **`zyj_DL_gpu`**（Python 3.10.21） | 位于 `E:\ProgramData\anaconda3\envs\zyj_DL_gpu` |
@@ -54,8 +54,8 @@
 flowchart LR
   MP[原生微信小程序] -- HTTPS REST --> API[FastAPI REST]
   MP -- WSS 自定义JSON --> WS[FastAPI WebSocket]
-  WS --> RM[内存房间状态机<br/>dict + asyncio.Lock]
-  API --> DB[(SQLite<br/>题库 / 自定义题)]
+  WS --> RM[内存房间状态机<br/>每房独立锁]
+  RM --> DB[(SQLite<br/>房间配置 / 积分 / 战绩)]
   API --> WX[微信 jscode2session<br/>换 openid]
   N[Nginx 443 反代] -.-> API
 ```
@@ -382,3 +382,5 @@ waiting → playing → finished
 - 2026-12-25：移除简单档 UI（旧 easy 映射普通），保留普通/困难/炼狱自研搜索，新增宗师可选 Pikafish UCI 独立进程；配置缺失拒绝宗师、运行失败明确回退炼狱，校验生成着法与回收无效进程。
 
 - 虚实牌局：原创扑克牌吹牛牌局（A、J、Q、K 与百搭大小王），2～6 人联机/AI 补位、三种结算模式、私密发牌、服务端计时/托管、累计积分与可选最终败方真心话大冒险联动。自动测试覆盖，真机及多人验收见 `BLUFF_ACCEPTANCE.md`。
+
+- 并发与持久化阶段：每房锁、定时任务独立调度、AI 有界工作线程、SQLite 检查点与重启恢复已实现，详见 [验收](CONCURRENCY_PERSISTENCE.md)。上线仍需实际环境长时间压力测试及真机弱网验证。美术设计在功能基础稳定后开始。

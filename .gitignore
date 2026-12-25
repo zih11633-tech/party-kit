@@ -24,6 +24,10 @@ node_modules/
 # Local data and logs
 *.db
 *.sqlite3
+*.sqlite3-*
+*.sqlite3.lock
+*.db-*
+*.db.lock
 *.log
 
 # Operator-installed native chess engines / NNUE weights (do not redistribute).
