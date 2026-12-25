@@ -72,18 +72,39 @@ async def smoke_inferno():
         assert b["game"]["moveCount"]==2 and b["game"]["currentPlayerId"]==initial["you"]["playerId"]
         await host.send("game.action",{"action":"resign","turnId":b["game"]["turnId"]})
         assert (await snapshot(host))["phase"]=="finished"
-        await host.send("game.start",{"aiLevel":"easy"})
+        await host.send("game.start",{"aiLevel":"normal"})
         c=await snapshot(host)
-        assert c["game"]["aiLevel"]=="easy" and c["game"]["round"]==2
+        assert c["game"]["aiLevel"]=="normal" and c["game"]["round"]==2
         d=await snapshot(host)
         assert d["game"]["moveCount"]==1
         print("xiangqi inferno: 炼狱真实搜索、其他房间可用、换档重开 OK")
+
+
+async def smoke_master_if_available():
+    async with websockets.connect(URL) as socket:
+        host=Client(socket,"宗师挑战者")
+        await host.send("room.create",{"nickname":"宗师挑战者","gameType":"xiangqi"})
+        initial=await snapshot(host)
+        if not initial.get("xiangqiMasterAvailable"):
+            print("xiangqi master: 未配置 Pikafish，跳过专业引擎实机测试")
+            return
+        await host.send("game.start",{"fillBots":True,"aiLevel":"master"})
+        a=await snapshot(host)
+        assert a["game"]["aiEngine"]=="pending"
+        await host.send("game.action",{"action":"move",**a["game"]["legalMoves"][0],"turnId":a["game"]["turnId"]})
+        await snapshot(host)
+        a=await snapshot(host,timeout=25)
+        assert a["game"]["moveCount"]==2 and a["game"]["aiEngine"]=="pikafish", a["game"]["aiEngine"]
+        await host.send("room.leave",{"roomId":initial["roomId"],"token":initial["you"]["token"]})
+        await recv(host,"room.leave.ack")
+        print("xiangqi master: 宗师 UCI 引擎走棋 OK")
 
 
 async def main():
     await smoke("gomoku")
     await smoke("xiangqi")
     await smoke_inferno()
+    await smoke_master_if_available()
     print("SMOKE BOARD GAMES OK")
 
 

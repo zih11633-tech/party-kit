@@ -1,4 +1,4 @@
-"""Time-bounded Xiangqi search, with a compact board and four strength levels.
+"""Time-bounded Xiangqi search, with a compact board and three selectable strength levels.
 
 Negamax/PVS, alpha-beta, iterative deepening, capture quiescence, hash move
 ordering, repetition-aware transposition bounds, and verified late-move
@@ -18,7 +18,7 @@ from .xiangqi_search_position import (
 )
 
 # Depth in half-moves, seconds per search (plus the existing presentation delay).
-LIMITS = {"easy": (3, .5), "normal": (5, 2.0), "hard": (8, 5.0), "inferno": (12, 10.0)}
+LIMITS = {"normal": (5, 2.0), "hard": (8, 5.0), "inferno": (12, 10.0)}
 MATE = 100_000
 INF = 1_000_000
 QDEPTH = 7
@@ -271,6 +271,8 @@ class Engine:
 
 def search(game, *, max_depth=None, seconds=None):
     level=game.get("aiLevel",x.DEFAULT_AI_LEVEL)
+    if level=="easy":
+        level=x.DEFAULT_AI_LEVEL
     configured_depth,configured_seconds=LIMITS[level]
     engine=Engine(game,configured_seconds if seconds is None else seconds)
     pos=engine.pos

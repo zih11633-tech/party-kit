@@ -1046,3 +1046,61 @@ test('象棋炼狱难度可在房间选择、正确显示并在结算后重开�
   boardPage.onRestart();
   assert.deepEqual(sent[1],{type:'game.start',payload:{aiLevel:'hard'}});
 });
+
+test('象棋取消简单入口，宗师仅在引擎已配置时可选择，旧难度映射为普通', () => {
+  reset();
+  const page=instantiate(roomDef);page.onLoad({roomId:'123456'});
+  const s=makeState({gameType:'xiangqi',you:{playerId:'p_host',isHost:true}});
+  s.players=s.players.slice(0,1);
+  page.applyState({...s,xiangqiMasterAvailable:false});
+  page.onBoardAIToggle({detail:{value:true}});
+  page.onXiangqiLevel({currentTarget:{dataset:{level:'easy'}}});
+  assert.equal(page.data.aiLevel,'normal');
+  page.onXiangqiLevel({currentTarget:{dataset:{level:'master'}}});
+  assert.equal(page.data.aiLevel,'normal');
+  assert.match(toasts.at(-1),/宗师/);
+  page.applyState({...s,xiangqiMasterAvailable:true});
+  page.onXiangqiLevel({currentTarget:{dataset:{level:'master'}}});
+  assert.equal(page.data.aiLevel,'master');
+  const original=ws.send,calls=[];
+  ws.send=(type,payload)=>{calls.push({type,payload});return Promise.resolve();};
+  try {
+    page.onStartTap();
+    assert.deepEqual(calls[0],{type:'game.start',payload:{fillBots:true,aiLevel:'master'}});
+    page.applyState({...s,xiangqiMasterAvailable:false});
+    page.onStartTap();
+    assert.equal(calls.length,1);
+  } finally {ws.send=original;}
+  const legacy=instantiate(roomDef);legacy.onLoad({roomId:'123456'});
+  legacy.applyState({...s,phase:'finished',game:{botIds:['p_bot'],aiLevel:'easy'}});
+  assert.equal(legacy.data.aiLevel,'normal');
+});
+
+test('宗师棋局可靠标记专业引擎及回退状态，未配置不能重开宗师', () => {
+  reset();
+  const page=instantiate(boardDef);page.onLoad({roomId:'123456'});
+  const g={board:Array.from({length:10},()=>Array(9).fill(null)),sides:{red:'p_host',black:'p_guest'},
+    botIds:['p_guest'],round:1,moveCount:0,aiLevel:'master',aiEngine:'pending',
+    currentPlayerId:'p_host',currentSide:'red',turnId:'turn'};
+  const s=makeState({gameType:'xiangqi',phase:'playing',xiangqiMasterAvailable:true,game:g,you:{playerId:'p_host',isHost:true}});
+  page.applyState(s);
+  assert.equal(page.data.aiLevelLabel,'宗师');
+  assert.match(page.data.aiEngineLabel,/等待首次/);
+  page.applyState({...s,game:{...g,aiEngine:'pikafish'}});
+  assert.equal(page.data.aiEngineLabel,'Pikafish 专业引擎');
+  const end={...s,phase:'finished',game:{...g,aiEngine:'fallback',winnerId:'p_host',currentPlayerId:null,turnId:null}};
+  page.applyState(end);
+  assert.equal(page.data.aiEngineFallback,true);
+  assert.match(page.data.aiEngineLabel,/回退自研炼狱/);
+  const sent=[];page.submit=(type,payload)=>sent.push({type,payload});
+  page.onRestart();
+  assert.deepEqual(sent[0],{type:'game.start',payload:{aiLevel:'master'}});
+  page.applyState({...end,xiangqiMasterAvailable:false});
+  page.onRestart();
+  assert.equal(sent.length,1);
+  page.onXiangqiLevel({currentTarget:{dataset:{level:'inferno'}}});
+  page.onRestart();
+  assert.deepEqual(sent[1],{type:'game.start',payload:{aiLevel:'inferno'}});
+  page.onXiangqiLevel({currentTarget:{dataset:{level:'easy'}}});
+  assert.equal(page.data.nextAiLevel,'inferno');
+});

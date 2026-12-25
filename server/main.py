@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from typing import Any
 
+from anyio import CancelScope
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from .games import bomb, truth, werewolf, doudizhu, blackjack, board_common
@@ -202,5 +203,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     finally:
-        await connections.disconnect(websocket)
-        await rooms.disconnect(websocket)
+        # ASGI 的取消可能在关闭连接后继续传播，打断房间离线标记或广播。
+        # 完成清理再允许取消，避免其他玩家一直看到旧名单。
+        with CancelScope(shield=True):
+            try:
+                await connections.disconnect(websocket)
+            finally:
+                await rooms.disconnect(websocket)

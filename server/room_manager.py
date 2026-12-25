@@ -182,6 +182,7 @@ class RoomManager:
                room.game_type == "werewolf" and player.player_id == room.host_id else {}),
             **({"maxPlayers": room.blackjack_capacity} if room.game_type == "blackjack" else {}),
             **({"category": room.category} if room.game_type == "truth" else {}),
+            **({"xiangqiMasterAvailable": xiangqi.pikafish.available()} if room.game_type == "xiangqi" else {}),
             **({
                 "cardScores": {p.player_id: room.card_scores.get(p.player_id, 0) for p in room.players},
                 "completedRounds": room.completed_card_rounds,
@@ -307,6 +308,8 @@ class RoomManager:
                         "currentSide": game["currentSide"],
                         "positions": dict(game["positions"]),
                         "quietMoves": game["quietMoves"],
+                        "moveCount": game["moveCount"],
+                        "aiEngine": game.get("aiEngine", "builtin"),
                         "aiLevel": game.get("aiLevel", xiangqi.DEFAULT_AI_LEVEL),
                         "_cancelSearch": cancel,
                     }
@@ -314,6 +317,8 @@ class RoomManager:
                     move = await asyncio.to_thread(xiangqi.choose_move, snapshot)
                 except Exception:
                     logger.exception("象棋 AI 搜索异常，使用合法着法兜底")
+                    if snapshot["aiLevel"] == "master":
+                        snapshot["aiEngine"] = "fallback"
                     move = None
                 async with self._lock:
                     # A resignation, departure, restart, or disconnect might have
@@ -321,7 +326,11 @@ class RoomManager:
                     if cancel.is_set() or not self._xiangqi_ai_current(room, game, turn_id):
                         return
                     side = game["currentSide"]
+                    if game["aiLevel"] == "master":
+                        game["aiEngine"] = snapshot["aiEngine"]
                     if move is None or not xiangqi.legal_move(game["board"], side, *move):
+                        if game["aiLevel"] == "master":
+                            game["aiEngine"] = "fallback"
                         move = next(xiangqi.legal_moves(game["board"], side), None)
                     if move is None:
                         xiangqi.common.finish(game, xiangqi.enemy(side),

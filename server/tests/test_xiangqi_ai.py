@@ -109,8 +109,8 @@ def test_difficulty_defaults_changes_and_is_preserved():
     e=x.start_game(["a","b"],"a",previous=d,bot_ids=bot)
     assert e["aiLevel"]=="inferno"
     assert x.public_snapshot(e,"playing","a")["aiLevel"]=="inferno"
-    assert LIMITS["easy"][0]<LIMITS["normal"][0]<LIMITS["hard"][0]<LIMITS["inferno"][0]
-    assert LIMITS["easy"][1]<LIMITS["normal"][1]<LIMITS["hard"][1]<LIMITS["inferno"][1]
+    assert LIMITS["normal"][0]<LIMITS["hard"][0]<LIMITS["inferno"][0]
+    assert LIMITS["normal"][1]<LIMITS["hard"][1]<LIMITS["inferno"][1]
 
 
 def test_ai_search_off_lock_and_stale_result_discarded(client,monkeypatch):
@@ -146,12 +146,12 @@ def test_ai_search_off_lock_and_stale_result_discarded(client,monkeypatch):
             send(solo,"game.start",aiLevel="easy")
             b=state(solo)
             assert b["phase"]=="playing" and b["game"]["round"]==2
-            assert b["game"]["aiLevel"]=="easy" and b["game"]["moveCount"]==0
+            assert b["game"]["aiLevel"]=="normal" and b["game"]["moveCount"]==0
             release.set()
             tick[0]=b["game"]["deadlineAt"]
             c=state(solo)
             assert c["game"]["round"]==2 and c["game"]["moveCount"]==1
-            assert len(searches)==2 and searches[0]["aiLevel"]=="hard" and searches[1]["aiLevel"]=="easy"
+            assert len(searches)==2 and searches[0]["aiLevel"]=="hard" and searches[1]["aiLevel"]=="normal"
             targeted_leave(solo,initial["roomId"],initial["you"]["token"])
     finally:
         release.set()

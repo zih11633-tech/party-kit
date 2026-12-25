@@ -108,6 +108,7 @@ Page({
     fillBots: false,
     boardWithAI: false,
     aiLevel: 'normal',
+    masterAvailable: false,
     isBoardGame: false,
     blackjackTruthDare: false,
     dealerMode: 'ai',
@@ -259,11 +260,12 @@ Page({
       configPatch.dealerMode = state.players.length > 1 ? 'random' : 'ai';
     }
     const isBoardGame = BOARD_GAMES.includes(state.gameType);
+    configPatch.masterAvailable = state.gameType === "xiangqi" && state.xiangqiMasterAvailable === true;
     if (isBoardGame && state.you.isHost && state.game) {
       configPatch.boardWithAI = (state.game.botIds || []).length > 0;
       if (state.gameType === 'xiangqi' && state.game.aiLevel &&
           (inGame || previous !== state.phase || !this.aiSetupLoaded)) {
-        configPatch.aiLevel = state.game.aiLevel;
+        configPatch.aiLevel = state.game.aiLevel === "easy" ? "normal" : state.game.aiLevel;
         this.aiSetupLoaded = true;
       }
     }
@@ -428,7 +430,11 @@ Page({
   onXiangqiLevel(e) {
     const level = e.currentTarget.dataset.level;
     if (this.data.gameType === 'xiangqi' && this.data.isHost && !this.data.inGame &&
-        this.data.boardWithAI && ['easy','normal','hard','inferno'].includes(level)) {
+        this.data.boardWithAI && ['normal','hard','inferno','master'].includes(level)) {
+      if (level === 'master' && !this.data.masterAvailable) {
+        wx.showToast({title:'宗师需配置专业引擎',icon:'none'});
+        return;
+      }
       this.setData({aiLevel:level});
     }
   },
@@ -498,7 +504,11 @@ Page({
       payload = {fillBots: this.data.players.length === 1 && this.data.boardWithAI};
       if (this.data.gameType === 'xiangqi' && this.data.boardWithAI &&
           (this.data.players.length === 1 || this.data.players.some(p=>p.bot))) {
-        payload.aiLevel = this.data.aiLevel;
+        if (this.data.aiLevel === 'master' && !this.data.masterAvailable) {
+          wx.showToast({title:'宗师需配置专业引擎，请切换难度',icon:'none'});
+          return;
+        }
+        payload.aiLevel = this.data.aiLevel === 'easy' ? 'normal' : this.data.aiLevel;
       }
     }
     if (this.data.gameType === 'werewolf') {

@@ -25,3 +25,7 @@ node_modules/
 *.db
 *.sqlite3
 *.log
+
+# Operator-installed native chess engines / NNUE weights (do not redistribute).
+/engines/
+*.nnue

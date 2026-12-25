@@ -171,7 +171,8 @@
 ## 五子棋、中国象棋（`gameType: "gomoku" | "xiangqi"`）
 
 - 固定两个座位，房主 `game.start {fillBots: true}` 可单人开局，服务端创建 AI 对手。双人房须另一真人在线、准备；同一棋桌重开交换先手（五子棋黑先、象棋红先）。真人不限时；五子棋 AI 回合约 1.2 秒自动走棋，象棋在约 1.2 秒后启动后台搜索。
-- 象棋 `game.start {fillBots:true,aiLevel:"hard"}` 支持 `easy` / `normal`（默认）/ `hard` / `inferno`（炼狱）；省略沿用上局，非法值返回 `INVALID_CONFIG`。AI 局公开快照 `game.aiLevel`，真人局为 null。结算后房主可通过 `game.start {aiLevel:"easy"}` 更改下一局难度。四档最大搜索深度 3/5/8/12 半回合、单次搜索时间预算 0.5/2/5/10 秒；以实际完成的深度为准。搜索在后台执行，使用独立局面副本，房间、对局、回合及在线状态均匹配才落子；失效搜索会协作取消，释放后台计算资源。忙碌服务器可能排队，`deadlineAt` 为开始计算的最早时间而非强制落子时间。
+- 象棋 `game.start {fillBots:true,aiLevel:"hard"}` 支持 `normal`（默认）/ `hard` / `inferno`（炼狱）/ `master`（宗师）；旧 `easy` 请求兼容映射为 `normal`，新界面不提供简单档。省略沿用上局，非法值返回 `INVALID_CONFIG`。自研三档最大搜索深度 5/8/12 半回合、单次时间预算 2/5/10 秒；宗师仅调用后端已配置的 Pikafish（单次约 5 秒搜索，另有启动与异常处理时间）。服务端象棋房顶层 `xiangqiMasterAvailable` 表示本机找到了经配置的执行文件（和显式指定的 NNUE），尚不保证运行成功；未配置时选择宗师开始 AI 对局返回 `AI_ENGINE_UNAVAILABLE`，不创建机器人。
+- AI 局公开快照 `game.aiLevel`、`game.aiEngine`（`builtin` 自研、`pending` 宗师等待首次走棋、`pikafish` 宗师最近一次专业引擎成功、`fallback` 本局宗师回退自研炼狱）；真人局两字段为 null。若宗师启动失败、超时或返回非法着法，本局明确标记 `fallback` 并走自研炼狱，重开宗师重新尝试。结算后房主可通过 `game.start {aiLevel:"master"}` 更改下一局难度。搜索在后台执行，使用独立局面副本，房间、对局、回合及在线状态均匹配才落子；失效搜索协作取消，专业引擎子进程同时回收。忙碌服务器可能排队，`deadlineAt` 为开始计算的最早时间而非强制落子时间。详见 [Pikafish 配置](PIKAFISH_SETUP.md)。
 - 公开 `game.board` 二维数组，空交叉点为 null；`sides` 为颜色到 playerId 的映射，`currentSide/currentPlayerId`、`turnId` 标记回合；`botIds`、`deadlineAt`（仅 AI 回合有截止时间）、`moveCount`、`round`、`lastMove`、`winnerId/winnerSide/resultReason` 同步给双方。所有操作携带当前 `turnId`，拒绝旧回合或非法走法。
 - 五子棋 15×15，坐标 `row,col` 为 0~14；棋子 black/white；`game.action {action:"place",row:7,col:7,turnId:"..."}`，空位才可落子，无禁手、五连及以上获胜。棋盘满且未五连则和棋。胜利时 `winningLine` 包含连线交叉点。
 - 象棋 10 行×9 列，服务端固定红方底部，`row:0~9,col:0~8`；棋子编码 r/b + K（将帅）、A（士仕）、B（象相）、N（马）、R（车）、C（炮）、P（兵卒）。`game.action {action:"move",fromRow:6,fromCol:0,toRow:5,toCol:0,turnId:"..."}`；当前玩家独享 `legalMoves` 列表用于合法落点标记，`checkSide` 标记被将军一方。规则检查九宫、炮架、马腿、象眼、过河、将帅对面、自陷被将等；将死或困毙判负。

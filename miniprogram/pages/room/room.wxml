@@ -37,11 +37,13 @@
     </view>
     <view wx:if="{{gameType === 'xiangqi' && isHost && !inGame && boardWithAI && (players.length === 1 || phase === 'finished')}}" class="mode-row">
       <text>AI 难度</text>
-      <view class="mode-chip {{aiLevel === 'easy' ? 'mode-active' : ''}}" data-level="easy" bindtap="onXiangqiLevel">简单</view>
       <view class="mode-chip {{aiLevel === 'normal' ? 'mode-active' : ''}}" data-level="normal" bindtap="onXiangqiLevel">普通</view>
       <view class="mode-chip {{aiLevel === 'hard' ? 'mode-active' : ''}}" data-level="hard" bindtap="onXiangqiLevel">困难</view>
       <view class="mode-chip {{aiLevel === 'inferno' ? 'mode-active' : ''}}" data-level="inferno" bindtap="onXiangqiLevel">炼狱</view>
+      <view class="mode-chip {{aiLevel === 'master' ? 'mode-active' : ''}} {{!masterAvailable ? 'mode-unavailable' : ''}}" data-level="master" bindtap="onXiangqiLevel">宗师</view>
     </view>
+    <view wx:if="{{gameType === 'xiangqi' && isHost && !inGame && boardWithAI && !masterAvailable && (players.length === 1 || phase === 'finished')}}" class="hint">宗师需服务器安装并配置 Pikafish。</view>
+    <view wx:if="{{gameType === 'xiangqi' && isHost && !inGame && boardWithAI && aiLevel === 'master' && masterAvailable}}" class="hint">宗师使用 Pikafish；引擎故障时回退自研炼狱并明确提示。</view>
     <view wx:if="{{gameType === 'xiangqi' && isHost && !inGame && boardWithAI && aiLevel === 'inferno' && (players.length === 1 || phase === 'finished')}}" class="hint">炼狱拥有更深的搜索预算，每步可能额外思考约 10 秒。</view>
     <view class="hint">可邀请一名好友，也可单人挑战 AI。正常重开双方交换先手。</view>
   </view>

@@ -1,14 +1,18 @@
 """中国象棋休闲规则：红先，双方须应将，困毙判负，三次重复局面和棋。"""
 from __future__ import annotations
 
-from . import board_common as common
+import logging
+from time import monotonic
+
+from . import board_common as common, pikafish
 from .board_common import GameError
 
 ROWS, COLS = 10, 9
 TIMED_ACTIONS = {"move", "resign"}
 PREFIX = {"red": "r", "black": "b"}
-AI_LEVELS = ("easy", "normal", "hard", "inferno")
+AI_LEVELS = ("normal", "hard", "inferno", "master")
 DEFAULT_AI_LEVEL = "normal"
+logger = logging.getLogger(__name__)
 STRAIGHT = ((-1,0),(1,0),(0,-1),(0,1))
 DIAGONAL = ((-1,-1),(-1,1),(1,-1),(1,1))
 HORSE = ((-2,-1),(-2,1),(2,-1),(2,1),(-1,-2),(-1,2),(1,-2),(1,2))
@@ -32,10 +36,15 @@ def position_key(board, side):
 
 def start_game(player_ids, host_id, config=None, previous=None, bot_ids=None):
     level = (config or {}).get("aiLevel", (previous or {}).get("aiLevel", DEFAULT_AI_LEVEL))
+    if level == "easy":
+        level = DEFAULT_AI_LEVEL  # compatibility with older clients/saved setup
     if not isinstance(level,str) or level not in AI_LEVELS:
-        raise GameError("INVALID_CONFIG", "象棋 AI 难度必须是 easy、normal、hard 或 inferno")
+        raise GameError("INVALID_CONFIG", "象棋 AI 难度必须是 normal、hard、inferno 或 master")
+    if level == "master" and bot_ids and not pikafish.available():
+        raise GameError("AI_ENGINE_UNAVAILABLE", "宗师模式需要服务器配置 Pikafish，请选择其他难度")
     game = common.start(player_ids, host_id, ("red", "black"), initial_board(), previous, bot_ids)
     game["aiLevel"] = level
+    game["aiEngine"] = "pending" if level == "master" and bot_ids else "builtin"
     game["checkSide"] = None
     game["positions"] = {position_key(game["board"], "red"): 1}
     game["quietMoves"] = 0
@@ -245,9 +254,31 @@ def apply_action(game, player_ids, player_id, action, payload):
 
 
 def choose_move(game):
-    # 延迟导入，规则模块本身不依赖搜索引擎。
+    # Self-developed normal/hard/inferno never invoke the external engine.
     from .xiangqi_ai import search
-    return search(game).move
+    level = game.get("aiLevel", DEFAULT_AI_LEVEL)
+    if level != "master":
+        return search({**game, "aiLevel": DEFAULT_AI_LEVEL if level == "easy" else level}).move
+    cancel = game.get("_cancelSearch")
+    if cancel is not None and cancel.is_set():
+        return None
+    start = monotonic()
+    if game.get("aiEngine") != "fallback":
+        try:
+            move = pikafish.choose_move(game)
+            game["aiEngine"] = "pikafish"
+            return move
+        except pikafish.SearchCancelled:
+            return None
+        except pikafish.EngineError as error:
+            logger.warning("Pikafish search failed, use self-developed inferno: %s", error)
+            game["aiEngine"] = "fallback"
+    if cancel is not None and cancel.is_set():
+        return None
+    # Bound first-failure latency; the following moves use the full inferno
+    # budget. Retrying the faulty executable is deferred to the next round.
+    remaining = max(2.0, 10.0-(monotonic()-start))
+    return search({**game, "aiLevel": "inferno"}, seconds=remaining).move
 
 
 def expire_turn(game, player_ids, now=None):
@@ -263,4 +294,7 @@ def expire_turn(game, player_ids, now=None):
 def public_snapshot(game, phase, viewer_id=None, is_host=False):
     available = [encode(m) for m in legal_moves(game["board"],game["currentSide"])] if (
         phase=="playing" and game["currentPlayerId"]==viewer_id) else []
-    return {**common.public(game),"checkSide":game["checkSide"],"legalMoves":available,"aiLevel":game.get("aiLevel",DEFAULT_AI_LEVEL) if game["botIds"] else None}
+    level = game.get("aiLevel", DEFAULT_AI_LEVEL)
+    return {**common.public(game), "checkSide":game["checkSide"], "legalMoves":available,
+            "aiLevel":(DEFAULT_AI_LEVEL if level == "easy" else level) if game["botIds"] else None,
+            "aiEngine":game.get("aiEngine","builtin") if game["botIds"] else None}

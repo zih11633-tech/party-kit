@@ -2,7 +2,8 @@ const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
 
 const NAMES = {gomoku:'五子棋',xiangqi:'中国象棋'};
-const AI_NAMES = {easy:'简单',normal:'普通',hard:'困难',inferno:'炼狱'};
+const AI_NAMES = {normal:'普通',hard:'困难',inferno:'炼狱',master:'宗师'};
+const normalizeLevel = level => level === 'easy' ? 'normal' : (Object.prototype.hasOwnProperty.call(AI_NAMES,level)?level:'');
 const SIDE_NAMES = {red:'红方',black:'黑方',white:'白方'};
 const PIECES = {
   rK:'帅',rA:'仕',rB:'相',rN:'马',rR:'车',rC:'炮',rP:'兵',
@@ -18,7 +19,7 @@ Page({
   data: {
     gameType:'',title:'棋类对局',rows:[],phase:'waiting',round:1,mySide:'',myTurn:false,
     turnLabel:'',resultLabel:'',resultReason:'',turnId:null,players:[],isHost:false,sending:false,
-    checkLabel:'',moveCount:0,aiLevel:'',aiLevelLabel:'',nextAiLevel:'',
+    checkLabel:'',moveCount:0,aiLevel:'',aiLevelLabel:'',nextAiLevel:'',masterAvailable:false,aiEngineLabel:'',aiEngineFallback:false,
   },
   onLoad(options) {
     this.roomId = (options && options.roomId) || '';
@@ -77,6 +78,8 @@ Page({
     this.gridType=state.gameType;this.game=g;this.mySide=mySide;
     const priorRound=this.data.round, priorPhase=this.data.phase;
     const playing=state.phase==='playing';
+    const level=state.gameType==='xiangqi'?normalizeLevel(g.aiLevel):'';
+    const engine=level==='master'?g.aiEngine:null;
     const players=Object.keys(g.sides).map(side=>{
       const id=g.sides[side],p=(state.players||[]).find(v=>v.playerId===id)||{};
       return {side, label:SIDE_NAMES[side], nickname:name(id), me:id===me, bot:!!p.bot, online:p.online!==false};
@@ -88,9 +91,12 @@ Page({
       resultLabel:playing?'':g.winnerId?(g.winnerId===me?'你赢了':name(g.winnerId)+' 获胜'):'和棋',
       resultReason:REASONS[g.resultReason]||'',checkLabel:playing&&g.checkSide?SIDE_NAMES[g.checkSide]+'被将军':'',
       moveCount:g.moveCount,
-      aiLevel:state.gameType==='xiangqi'&&AI_NAMES[g.aiLevel]?g.aiLevel:'',
-      aiLevelLabel:state.gameType==='xiangqi'?(AI_NAMES[g.aiLevel]||''):'',
-      nextAiLevel:state.gameType==='xiangqi'&&AI_NAMES[g.aiLevel]?(playing||priorRound!==g.round||priorPhase!==state.phase||!this.data.nextAiLevel?g.aiLevel:this.data.nextAiLevel):'',
+      aiLevel:level,
+      aiLevelLabel:AI_NAMES[level]||'',
+      masterAvailable:state.gameType==='xiangqi'&&state.xiangqiMasterAvailable===true,
+      aiEngineLabel:engine==='fallback'?'专业引擎不可用，本局回退自研炼狱':engine==='pikafish'?'Pikafish 专业引擎':level==='master'?'Pikafish · 等待首次走棋':'',
+      aiEngineFallback:engine==='fallback',
+      nextAiLevel:level?(playing||priorRound!==g.round||priorPhase!==state.phase||!this.data.nextAiLevel?level:this.data.nextAiLevel):'',
     });
     this.drawGrid();
   },
@@ -163,10 +169,16 @@ Page({
   },
   onXiangqiLevel(e){
     const level=e.currentTarget.dataset.level;
-    if(this.data.isHost&&this.data.phase==='finished'&&this.data.aiLevel&&AI_NAMES[level])this.setData({nextAiLevel:level});
+    if(!this.data.isHost||this.data.phase!=='finished'||!this.data.aiLevel||
+       !Object.prototype.hasOwnProperty.call(AI_NAMES,level))return;
+    if(level==='master'&&!this.data.masterAvailable){wx.showToast({title:'宗师需配置专业引擎',icon:'none'});return;}
+    this.setData({nextAiLevel:level});
   },
   onRestart(){
-    if(this.data.isHost&&this.data.phase==='finished')this.submit('game.start',this.data.aiLevel?{aiLevel:this.data.nextAiLevel||this.data.aiLevel}:{});
+    if(!this.data.isHost||this.data.phase!=='finished')return;
+    const level=this.data.nextAiLevel||this.data.aiLevel;
+    if(level==='master'&&!this.data.masterAvailable){wx.showToast({title:'宗师需配置专业引擎，请切换难度',icon:'none'});return;}
+    this.submit('game.start',level?{aiLevel:level}:{});
   },
   onBackTap(){wx.navigateBack({fail:()=>wx.reLaunch({url:'/pages/room/room?roomId='+this.roomId})});},
   onLeaveTap(){roomExit.confirmLeave(this.roomId);},
