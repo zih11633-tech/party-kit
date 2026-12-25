@@ -107,6 +107,7 @@ Page({
     doudizhuTruthDare: false,
     fillBots: false,
     boardWithAI: false,
+    aiLevel: 'normal',
     isBoardGame: false,
     blackjackTruthDare: false,
     dealerMode: 'ai',
@@ -260,6 +261,11 @@ Page({
     const isBoardGame = BOARD_GAMES.includes(state.gameType);
     if (isBoardGame && state.you.isHost && state.game) {
       configPatch.boardWithAI = (state.game.botIds || []).length > 0;
+      if (state.gameType === 'xiangqi' && state.game.aiLevel &&
+          (inGame || previous !== state.phase || !this.aiSetupLoaded)) {
+        configPatch.aiLevel = state.game.aiLevel;
+        this.aiSetupLoaded = true;
+      }
     }
     const next = {...this.data, ...configPatch};
     const baseCanStart = state.you.isHost && othersReady && allOnline && !inGame &&
@@ -419,6 +425,14 @@ Page({
     }
   },
 
+  onXiangqiLevel(e) {
+    const level = e.currentTarget.dataset.level;
+    if (this.data.gameType === 'xiangqi' && this.data.isHost && !this.data.inGame &&
+        this.data.boardWithAI && ['easy','normal','hard'].includes(level)) {
+      this.setData({aiLevel:level});
+    }
+  },
+
   onBoardAIToggle(e) {
     if (!this.data.isHost || !this.data.isBoardGame || this.data.phase !== 'waiting' || this.data.players.length !== 1) return;
     const boardWithAI = !!e.detail.value;
@@ -482,6 +496,10 @@ Page({
         return;
       }
       payload = {fillBots: this.data.players.length === 1 && this.data.boardWithAI};
+      if (this.data.gameType === 'xiangqi' && this.data.boardWithAI &&
+          (this.data.players.length === 1 || this.data.players.some(p=>p.bot))) {
+        payload.aiLevel = this.data.aiLevel;
+      }
     }
     if (this.data.gameType === 'werewolf') {
       const validated = validateRoles(this.data);

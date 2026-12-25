@@ -1,15 +1,18 @@
 """中国象棋休闲规则：红先，双方须应将，困毙判负，三次重复局面和棋。"""
 from __future__ import annotations
 
-import random
-
 from . import board_common as common
 from .board_common import GameError
 
 ROWS, COLS = 10, 9
 TIMED_ACTIONS = {"move", "resign"}
 PREFIX = {"red": "r", "black": "b"}
-VALUES = {"K": 10000, "R": 90, "N": 40, "C": 45, "A": 20, "B": 20, "P": 10}
+AI_LEVELS = ("easy", "normal", "hard")
+DEFAULT_AI_LEVEL = "normal"
+STRAIGHT = ((-1,0),(1,0),(0,-1),(0,1))
+DIAGONAL = ((-1,-1),(-1,1),(1,-1),(1,1))
+HORSE = ((-2,-1),(-2,1),(2,-1),(2,1),(-1,-2),(-1,2),(1,-2),(1,2))
+ELEPHANT = tuple((dr*2,dc*2) for dr,dc in DIAGONAL)
 
 
 def initial_board():
@@ -28,7 +31,11 @@ def position_key(board, side):
 
 
 def start_game(player_ids, host_id, config=None, previous=None, bot_ids=None):
+    level = (config or {}).get("aiLevel", (previous or {}).get("aiLevel", DEFAULT_AI_LEVEL))
+    if not isinstance(level,str) or level not in AI_LEVELS:
+        raise GameError("INVALID_CONFIG", "象棋 AI 难度必须是 easy、normal 或 hard")
     game = common.start(player_ids, host_id, ("red", "black"), initial_board(), previous, bot_ids)
+    game["aiLevel"] = level
     game["checkSide"] = None
     game["positions"] = {position_key(game["board"], "red"): 1}
     game["quietMoves"] = 0
@@ -98,12 +105,39 @@ def attacked(board, row, col, by):
 
 
 def in_check(board, side):
-    king = PREFIX[side]+"K"
+    # 只从将帅位置查找可能攻击的棋子，不遍历所有敌方棋子的所有落点。
+    color = PREFIX[side]
+    king = color+"K"
+    other = PREFIX[enemy(side)]
     for r, row in enumerate(board):
-        for c, p in enumerate(row):
-            if p == king:
-                return attacked(board,r,c,enemy(side))
-    return True
+        if king in row:
+            c = row.index(king)
+            break
+    else:
+        return True
+    for dr,dc in STRAIGHT:
+        tr,tc = r+dr,c+dc
+        screen = False
+        while 0<=tr<ROWS and 0<=tc<COLS:
+            p = board[tr][tc]
+            if p:
+                if screen:
+                    if p == other+"C":
+                        return True
+                    break
+                if p == other+"R" or (dc==0 and p==other+"K"):
+                    return True
+                if abs(tr-r)+abs(tc-c)==1 and p[0]==other and p[1] in "KP" and pseudo_legal(board,tr,tc,r,c):
+                    return True
+                screen = True
+            tr,tc = tr+dr,tc+dc
+    for offsets,kind in ((HORSE,"N"),(DIAGONAL,"A"),(ELEPHANT,"B")):
+        target = other+kind
+        for dr,dc in offsets:
+            tr,tc = r+dr,c+dc
+            if 0<=tr<ROWS and 0<=tc<COLS and board[tr][tc]==target and pseudo_legal(board,tr,tc,r,c):
+                return True
+    return False
 
 
 def legal_move(board, side, r, c, tr, tc):
@@ -115,14 +149,59 @@ def legal_move(board, side, r, c, tr, tc):
     return pseudo_legal(board,r,c,tr,tc) and not in_check(moved(board,r,c,tr,tc),side)
 
 
-def legal_moves(board, side):
+def destinations(board, r, c, captures_only=False):
+    """只枚举与棋子几何走法相符的位置，车炮遇阻停止。"""
+    piece = board[r][c]
+    color,kind = piece
+    if kind in "RC":
+        for dr,dc in STRAIGHT:
+            tr,tc = r+dr,c+dc
+            screen = False
+            while 0<=tr<ROWS and 0<=tc<COLS:
+                target = board[tr][tc]
+                if kind=="R":
+                    if (not target and not captures_only) or (target and target[0]!=color):
+                        yield tr,tc
+                    if target:
+                        break
+                elif not screen:
+                    if target:
+                        screen = True
+                    elif not captures_only:
+                        yield tr,tc
+                elif target:
+                    if target[0]!=color:
+                        yield tr,tc
+                    break
+                tr,tc = tr+dr,tc+dc
+        return
+    if kind=="P":
+        offsets = ((-1 if color=="r" else 1,0),(0,-1),(0,1))
+    else:
+        offsets = {"K":STRAIGHT,"A":DIAGONAL,"B":ELEPHANT,"N":HORSE}[kind]
+    for dr,dc in offsets:
+        tr,tc = r+dr,c+dc
+        if 0<=tr<ROWS and 0<=tc<COLS and (not captures_only or board[tr][tc]) and pseudo_legal(board,r,c,tr,tc):
+            yield tr,tc
+
+
+def legal_moves(board, side, captures_only=False):
+    color = PREFIX[side]
     for r,row in enumerate(board):
         for c,piece in enumerate(row):
-            if piece and piece[0]==PREFIX[side]:
-                for tr in range(ROWS):
-                    for tc in range(COLS):
-                        if legal_move(board,side,r,c,tr,tc):
-                            yield (r,c,tr,tc)
+            if not piece or piece[0]!=color:
+                continue
+            for tr,tc in destinations(board,r,c,captures_only):
+                target = board[tr][tc]
+                if (target and target[1]=="K") or (captures_only and not target):
+                    continue
+                board[tr][tc],board[r][c] = piece,None
+                try:
+                    safe = not in_check(board,side)
+                finally:
+                    board[r][c],board[tr][tc] = piece,target
+                if safe:
+                    yield (r,c,tr,tc)
 
 
 def encode(move):
@@ -166,38 +245,22 @@ def apply_action(game, player_ids, player_id, action, payload):
 
 
 def choose_move(game):
-    board, side = game["board"], game["currentSide"]
-    best, candidates = float("-inf"), []
-    for move in legal_moves(board,side):
-        r,c,tr,tc = move
-        piece, captured = board[r][c], board[tr][tc]
-        nxt = moved(board,*move)
-        score = 3*VALUES[captured[1]] if captured else 0
-        # 评价吃子、受攻击的落点、将军与推进；只从合法着法中选取。
-        if attacked(nxt,tr,tc,enemy(side)):
-            score -= VALUES[piece[1]]
-        if in_check(nxt,enemy(side)):
-            if next(legal_moves(nxt,enemy(side)),None) is None:
-                return move
-            score += 15
-        if piece[1] == "P":
-            score += 2
-        score += (abs(c-4)-abs(tc-4))*0.5
-        if score>best:
-            best,candidates = score,[move]
-        elif score==best:
-            candidates.append(move)
-    return random.choice(candidates)
+    # 延迟导入，规则模块本身不依赖搜索引擎。
+    from .xiangqi_ai import search
+    return search(game).move
 
 
 def expire_turn(game, player_ids, now=None):
     if not common.ai_due(game,now):
         return None
     move = choose_move(game)
+    if move is None:
+        common.finish(game,enemy(game["currentSide"]),"checkmate" if in_check(game["board"],game["currentSide"]) else "stalemate")
+        return game["phase"]
     return apply_action(game,player_ids,game["currentPlayerId"],"move",encode(move))
 
 
 def public_snapshot(game, phase, viewer_id=None, is_host=False):
     available = [encode(m) for m in legal_moves(game["board"],game["currentSide"])] if (
         phase=="playing" and game["currentPlayerId"]==viewer_id) else []
-    return {**common.public(game),"checkSide":game["checkSide"],"legalMoves":available}
+    return {**common.public(game),"checkSide":game["checkSide"],"legalMoves":available,"aiLevel":game.get("aiLevel",DEFAULT_AI_LEVEL) if game["botIds"] else None}

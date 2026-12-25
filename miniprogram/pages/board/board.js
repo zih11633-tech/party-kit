@@ -2,6 +2,7 @@ const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
 
 const NAMES = {gomoku:'五子棋',xiangqi:'中国象棋'};
+const AI_NAMES = {easy:'简单',normal:'普通',hard:'困难'};
 const SIDE_NAMES = {red:'红方',black:'黑方',white:'白方'};
 const PIECES = {
   rK:'帅',rA:'仕',rB:'相',rN:'马',rR:'车',rC:'炮',rP:'兵',
@@ -17,7 +18,7 @@ Page({
   data: {
     gameType:'',title:'棋类对局',rows:[],phase:'waiting',round:1,mySide:'',myTurn:false,
     turnLabel:'',resultLabel:'',resultReason:'',turnId:null,players:[],isHost:false,sending:false,
-    checkLabel:'',moveCount:0,
+    checkLabel:'',moveCount:0,aiLevel:'',nextAiLevel:'',
   },
   onLoad(options) {
     this.roomId = (options && options.roomId) || '';
@@ -74,6 +75,7 @@ Page({
     if(this.data.turnId!==g.turnId || !g.currentPlayerId || g.currentPlayerId!==me)this.selection=null;
     if (this.gridType!==state.gameType && typeof wx.setNavigationBarTitle==='function')wx.setNavigationBarTitle({title:NAMES[state.gameType]});
     this.gridType=state.gameType;this.game=g;this.mySide=mySide;
+    const priorRound=this.data.round, priorPhase=this.data.phase;
     const playing=state.phase==='playing';
     const players=Object.keys(g.sides).map(side=>{
       const id=g.sides[side],p=(state.players||[]).find(v=>v.playerId===id)||{};
@@ -82,10 +84,12 @@ Page({
     this.setData({
       gameType:state.gameType,title:NAMES[state.gameType],phase:state.phase,round:g.round,mySide:SIDE_NAMES[mySide]||'',
       myTurn:playing&&g.currentPlayerId===me,turnId:g.turnId,players,isHost:state.you.isHost,
-      turnLabel:playing?(g.currentPlayerId===me?'轮到你走棋':('等待 '+name(g.currentPlayerId)+'（'+SIDE_NAMES[g.currentSide]+'）')):'',
+      turnLabel:playing?(g.currentPlayerId===me?'轮到你走棋':((state.gameType==='xiangqi'&&(g.botIds||[]).includes(g.currentPlayerId))?'AI 正在思考…':('等待 '+name(g.currentPlayerId)+'（'+SIDE_NAMES[g.currentSide]+'）'))):'',
       resultLabel:playing?'':g.winnerId?(g.winnerId===me?'你赢了':name(g.winnerId)+' 获胜'):'和棋',
       resultReason:REASONS[g.resultReason]||'',checkLabel:playing&&g.checkSide?SIDE_NAMES[g.checkSide]+'被将军':'',
       moveCount:g.moveCount,
+      aiLevel:state.gameType==='xiangqi'&&AI_NAMES[g.aiLevel]?g.aiLevel:'',
+      nextAiLevel:state.gameType==='xiangqi'&&AI_NAMES[g.aiLevel]?(playing||priorRound!==g.round||priorPhase!==state.phase||!this.data.nextAiLevel?g.aiLevel:this.data.nextAiLevel):'',
     });
     this.drawGrid();
   },
@@ -156,7 +160,13 @@ Page({
       if(res.confirm&&this.data.phase==='playing'&&this.data.turnId===turnId)this.submit('game.action',{action:'resign',turnId});
     }});
   },
-  onRestart(){if(this.data.isHost&&this.data.phase==='finished')this.submit('game.start',{});},
+  onXiangqiLevel(e){
+    const level=e.currentTarget.dataset.level;
+    if(this.data.isHost&&this.data.phase==='finished'&&this.data.aiLevel&&AI_NAMES[level])this.setData({nextAiLevel:level});
+  },
+  onRestart(){
+    if(this.data.isHost&&this.data.phase==='finished')this.submit('game.start',this.data.aiLevel?{aiLevel:this.data.nextAiLevel||this.data.aiLevel}:{});
+  },
   onBackTap(){wx.navigateBack({fail:()=>wx.reLaunch({url:'/pages/room/room?roomId='+this.roomId})});},
   onLeaveTap(){roomExit.confirmLeave(this.roomId);},
 });

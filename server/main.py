@@ -31,6 +31,7 @@ async def lifespan(app: FastAPI):
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+        await rooms.stop_xiangqi_tasks()
 
 
 app = FastAPI(

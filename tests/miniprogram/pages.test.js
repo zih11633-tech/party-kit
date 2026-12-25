@@ -904,7 +904,7 @@ test('五子棋与中国象棋房间可邀请好友或开启单人AI，两人准
     ws.send=(type,p)=>{sent.push({type,p});return Promise.resolve();};
     try {
       page.onStartTap();
-      assert.deepEqual(sent,[{type:'game.start',p:{fillBots:true}}]);
+      assert.deepEqual(sent,[{type:'game.start',p:gameType==='xiangqi'?{fillBots:true,aiLevel:'normal'}:{fillBots:true}}]);
       const guest={playerId:'p_guest',nickname:'客人',online:true,ready:false};
       page.applyState({...s,players:[...s.players,guest]});
       assert.equal(page.data.canStart,false);
@@ -970,4 +970,46 @@ test('棋局结束展示胜负，房主可再来一局，非房主不能重开',
   assert.deepEqual(calls,[{type:'game.start',payload:{}}]);
   page.applyState({...s,you:{playerId:'p_guest',isHost:false}});
   page.onRestart();assert.equal(calls.length,1);
+});
+
+test('象棋 AI 难度可在开局前选择，真人和五子棋不携带象棋难度', () => {
+  const page=instantiate(roomDef);page.onLoad({roomId:'123456'});
+  const s=makeState({gameType:'xiangqi',you:{playerId:'p_host',isHost:true}});
+  s.players=s.players.slice(0,1);
+  page.applyState(s);
+  page.onBoardAIToggle({detail:{value:true}});
+  page.onXiangqiLevel({currentTarget:{dataset:{level:'hard'}}});
+  assert.equal(page.data.aiLevel,'hard');
+  page.applyState(s);assert.equal(page.data.aiLevel,'hard');
+  const original=ws.send,calls=[];
+  ws.send=(type,payload)=>{calls.push({type,payload});return Promise.resolve();};
+  try {
+    page.onStartTap();
+    assert.deepEqual(calls[0],{type:'game.start',payload:{fillBots:true,aiLevel:'hard'}});
+    page.onXiangqiLevel({currentTarget:{dataset:{level:'invalid'}}});
+    assert.equal(page.data.aiLevel,'hard');
+    const guest={playerId:'p_guest',nickname:'客人',online:true,ready:true};
+    page.applyState({...s,players:[...s.players,guest]});
+    page.onStartTap();
+    assert.deepEqual(calls[1],{type:'game.start',payload:{fillBots:false}});
+  } finally {ws.send=original;}
+});
+
+test('象棋 AI 思考提示、重开可换难度，广播不覆盖未提交的选项', () => {
+  const page=instantiate(boardDef);page.onLoad({roomId:'123456'});
+  const b=Array.from({length:10},()=>Array(9).fill(null));
+  const game={board:b,sides:{red:'p_host',black:'p_guest'},botIds:['p_guest'],
+    round:1,moveCount:1,aiLevel:'normal',currentPlayerId:'p_guest',currentSide:'black',turnId:'t'};
+  const s=makeState({gameType:'xiangqi',phase:'playing',game,you:{playerId:'p_host',isHost:true}});
+  page.applyState(s);
+  assert.equal(page.data.turnLabel,'AI 正在思考…');
+  const end={...s,phase:'finished',game:{...game,winnerId:'p_guest',currentPlayerId:null,turnId:null}};
+  page.applyState(end);
+  page.onXiangqiLevel({currentTarget:{dataset:{level:'hard'}}});
+  page.applyState(end);
+  assert.equal(page.data.aiLevel,'normal');
+  assert.equal(page.data.nextAiLevel,'hard');
+  const calls=[];page.submit=(type,payload)=>calls.push({type,payload});
+  page.onRestart();
+  assert.deepEqual(calls,[{type:'game.start',payload:{aiLevel:'hard'}}]);
 });

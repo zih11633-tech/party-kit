@@ -35,6 +35,12 @@
     <view wx:if="{{isHost && phase === 'waiting' && players.length === 1}}" class="mode-row">
       <text>单人 AI 对战</text><switch checked="{{boardWithAI}}" bindchange="onBoardAIToggle"/>
     </view>
+    <view wx:if="{{gameType === 'xiangqi' && isHost && !inGame && boardWithAI && (players.length === 1 || phase === 'finished')}}" class="mode-row">
+      <text>AI 难度</text>
+      <view class="mode-chip {{aiLevel === 'easy' ? 'mode-active' : ''}}" data-level="easy" bindtap="onXiangqiLevel">简单</view>
+      <view class="mode-chip {{aiLevel === 'normal' ? 'mode-active' : ''}}" data-level="normal" bindtap="onXiangqiLevel">普通</view>
+      <view class="mode-chip {{aiLevel === 'hard' ? 'mode-active' : ''}}" data-level="hard" bindtap="onXiangqiLevel">困难</view>
+    </view>
     <view class="hint">可邀请一名好友，也可单人挑战 AI。正常重开双方交换先手。</view>
   </view>
   <view wx:if="{{gameType === 'doudizhu'}}" class="panel">

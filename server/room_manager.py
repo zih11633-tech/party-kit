@@ -99,6 +99,9 @@ class RoomManager:
         self._rooms: dict[str, Room] = {}
         self._sessions: dict[WebSocket, tuple[str, str]] = {}
         self._lock = asyncio.Lock()
+        self._xiangqi_tasks: dict[str, asyncio.Task] = {}
+        # Prevent a busy server from spawning an unbounded number of search threads.
+        self._xiangqi_slots = asyncio.Semaphore(2)
 
     # ---------- 工具方法 ----------
 
@@ -284,11 +287,75 @@ class RoomManager:
         for room_id in stale:
             self._rooms.pop(room_id, None)
 
+    def _xiangqi_ai_current(self, room: Room, game: dict, turn_id: str) -> bool:
+        return (self._rooms.get(room.room_id) is room and room.game_type == "xiangqi"
+                and room.game is game and room.phase == "playing"
+                and game.get("turnId") == turn_id and xiangqi.common.ai_due(game)
+                and any(p.online and not p.bot for p in room.players))
+
+    async def _run_xiangqi_ai(self, room: Room, game: dict, turn_id: str) -> None:
+        """Search a private position off the event loop and outside the room lock."""
+        try:
+            async with self._xiangqi_slots:
+                async with self._lock:
+                    if not self._xiangqi_ai_current(room, game, turn_id):
+                        return
+                    snapshot = {
+                        "board": [row[:] for row in game["board"]],
+                        "currentSide": game["currentSide"],
+                        "positions": dict(game["positions"]),
+                        "quietMoves": game["quietMoves"],
+                        "aiLevel": game.get("aiLevel", xiangqi.DEFAULT_AI_LEVEL),
+                    }
+                try:
+                    move = await asyncio.to_thread(xiangqi.choose_move, snapshot)
+                except Exception:
+                    logger.exception("象棋 AI 搜索异常，使用合法着法兜底")
+                    move = None
+                async with self._lock:
+                    # A resignation, departure, restart, or disconnect might have
+                    # changed the room while this worker was thinking.
+                    if not self._xiangqi_ai_current(room, game, turn_id):
+                        return
+                    side = game["currentSide"]
+                    if move is None or not xiangqi.legal_move(game["board"], side, *move):
+                        move = next(xiangqi.legal_moves(game["board"], side), None)
+                    if move is None:
+                        xiangqi.common.finish(game, xiangqi.enemy(side),
+                            "checkmate" if xiangqi.in_check(game["board"], side) else "stalemate")
+                        room.phase = game["phase"]
+                    else:
+                        room.phase = xiangqi.apply_action(game, room.player_ids(), game["currentPlayerId"],
+                                                          "move", xiangqi.encode(move))
+                    room.updated_at = time.time()
+                    await self._broadcast_state(room)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("象棋房间 %s AI 落子异常", room.room_id)
+        finally:
+            if self._xiangqi_tasks.get(room.room_id) is asyncio.current_task():
+                self._xiangqi_tasks.pop(room.room_id, None)
+
+    async def stop_xiangqi_tasks(self) -> None:
+        tasks = list(self._xiangqi_tasks.values())
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._xiangqi_tasks.clear()
+
     async def _expire_timed_locked(self, room: Room) -> bool:
         if room.game_type not in TIMED_GAMES or room.phase != "playing" or not room.game:
             return False
         # 全员离线且尚未叫地主时暂停自动重发，避免无限空桌循环。
         if (room.game_type in BOARD_GAMES or room.game["stage"] == "bidding") and not any(p.online and not p.bot for p in room.players):
+            return False
+        if room.game_type == "xiangqi":
+            # Do not await expensive search under the global room lock.
+            if xiangqi.common.ai_due(room.game) and room.room_id not in self._xiangqi_tasks:
+                self._xiangqi_tasks[room.room_id] = asyncio.create_task(
+                    self._run_xiangqi_ai(room, room.game, room.game["turnId"]))
             return False
         phase = GAME_MODULES[room.game_type].expire_turn(room.game, room.player_ids())
         if phase is None:
