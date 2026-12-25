@@ -146,7 +146,7 @@ Page({
     } else {
       this.localDeadline = null;
     }
-    const autoPlayers = g.autoPlayers || [];
+    const autoPlayers = [...(g.autoPlayers || []), ...(g.offlineAutoIds || [])];
     const autoActive = autoPlayers.includes(me);
 
     const players = (state.players || []).map(p => {

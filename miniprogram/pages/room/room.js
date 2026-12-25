@@ -3,6 +3,7 @@ const roomExit = require('../../utils/room-exit');
 const { validateRange } = require('../../utils/bomb-range');
 
 const GAME_NAMES = {
+  bluff: '虚实牌局',
   doudizhu: '斗地主',
   blackjack: '21 点',
   gomoku: '五子棋',
@@ -27,6 +28,7 @@ const TRUTH_PACK_NAMES = {
 
 // 各玩法对应的对局页面
 const GAME_PAGES = {
+  bluff: '/pages/bluff/bluff',
   doudizhu: '/pages/doudizhu/doudizhu',
   blackjack: '/pages/blackjack/blackjack',
   gomoku: '/pages/board/board',
@@ -105,6 +107,9 @@ Page({
     baseCanStart: false,
     bombTruthDare: false,
     doudizhuTruthDare: false,
+    aiSeatGame:false, botCount:0, humanCount:0, botSending:false,
+    bluffMode: 'reputation', bluffAILevel: 'hard', bluffFillBots: false, bluffTableSize: 4,
+    bluffSeatOptions: [2,3,4,5,6], bluffSecondsOptions:[10,15,20,30,45,60], bluffSeconds:20, bluffTruthDare:false,
     fillBots: false,
     boardWithAI: false,
     aiLevel: 'normal',
@@ -227,6 +232,25 @@ Page({
 
     const previous = this.lastPhase;
     const configPatch = {};
+    const aiSeatGame = ['doudizhu','blackjack','bluff'].includes(state.gameType);
+    const botCount = state.players.filter(p=>p.bot).length;
+    const humanCount = state.players.length - botCount;
+    // 结算后更换机器人会回到 waiting，服务端仍提供该牌桌上次设置。
+    const saved = state.cardConfig || {};
+    if (aiSeatGame && state.you.isHost && !state.game && previous !== state.phase) {
+      if (state.gameType === 'doudizhu' && saved.truthDare !== undefined) configPatch.doudizhuTruthDare = !!saved.truthDare;
+      if (state.gameType === 'blackjack' && saved.dealerMode) {
+        configPatch.dealerMode = saved.dealerMode;
+        configPatch.blackjackTruthDare = !!saved.truthDare;
+        this.dealerModePicked = true;
+      }
+      if (state.gameType === 'bluff' && saved.mode) {
+        configPatch.bluffMode = saved.mode;
+        configPatch.bluffAILevel = saved.aiLevel || 'hard';
+        configPatch.bluffSeconds = saved.turnSeconds || 20;
+        configPatch.bluffTruthDare = !!saved.truthDare;
+      }
+    }
     if (state.gameType === 'werewolf' && state.you.isHost && state.roleSetup &&
       (!this.roleSetupLoaded || (state.phase === 'waiting' && previous !== 'waiting'))) {
       const setup = state.roleSetup;
@@ -259,7 +283,26 @@ Page({
     } else if (state.gameType === 'blackjack' && state.you.isHost && !state.game && !this.dealerModePicked) {
       configPatch.dealerMode = state.players.length > 1 ? 'random' : 'ai';
     }
+    if (state.gameType === 'bluff' && state.you.isHost && state.game &&
+        (inGame || previous !== state.phase || !this.bluffSetupLoaded)) {
+      configPatch.bluffMode = state.game.mode || 'reputation';
+      configPatch.bluffAILevel = state.game.aiLevel || 'hard';
+      configPatch.bluffFillBots = (state.game.botIds || []).length > 0;
+      configPatch.bluffTableSize = Math.max(2,state.players.length);
+      configPatch.bluffSeconds = state.game.turnSeconds || 20;
+      configPatch.bluffTruthDare = !!state.game.truthDare;
+      this.bluffSetupLoaded = true;
+    }
+    if (aiSeatGame && state.you.isHost && !inGame &&
+        (botCount !== this.data.botCount || botCount > 0 && !state.game)) {
+      if (state.gameType === 'doudizhu') configPatch.fillBots = botCount > 0 && state.players.length === 3;
+      if (state.gameType === 'bluff') {
+        configPatch.bluffFillBots = botCount > 0;
+        configPatch.bluffTableSize = Math.max(2,state.players.length);
+      }
+    }
     const isBoardGame = BOARD_GAMES.includes(state.gameType);
+    if (isBoardGame && !state.game && botCount === 0 && this.data.botCount > 0) configPatch.boardWithAI = false;
     configPatch.masterAvailable = state.gameType === "xiangqi" && state.xiangqiMasterAvailable === true;
     if (isBoardGame && state.you.isHost && state.game) {
       configPatch.boardWithAI = (state.game.botIds || []).length > 0;
@@ -273,12 +316,13 @@ Page({
     const baseCanStart = state.you.isHost && othersReady && allOnline && !inGame &&
       (state.gameType === 'doudizhu' ? state.players.length === 3 || next.fillBots :
         state.gameType === 'blackjack' ? state.players.length >= (next.dealerMode === 'ai' ? 1 : 2) :
+        state.gameType === 'bluff' ? state.players.length >= 2 || next.bluffFillBots :
         isBoardGame ? state.players.length === 2 || (state.players.length === 1 && next.boardWithAI) : state.players.length >= 2);
     const truthPack = state.gameType === 'truth'
       ? (state.category || (state.game && state.game.pack) || 'mixed')
       : '';
     const packSuffix = truthPack && TRUTH_PACK_NAMES[truthPack] ? ` · ${TRUTH_PACK_NAMES[truthPack]}` : '';
-    const showCardScores = ['doudizhu','blackjack'].includes(state.gameType);
+    const showCardScores = ['doudizhu','blackjack','bluff'].includes(state.gameType);
     // 房间积分由服务端独立快照提供，game 在取消或等待时是 null。
     const cardScores = state.cardScores || (state.game && state.game.scores) || {};
     const patch = {
@@ -292,6 +336,7 @@ Page({
         ? state.players.map(p => ({...p, cardScore: Number.isFinite(cardScores[p.playerId]) ? cardScores[p.playerId] : 0}))
         : state.players,
       showCardScores,
+      aiSeatGame, botCount, humanCount,
       isBoardGame,
       completedRounds: showCardScores ? (state.completedRounds || 0) : 0,
       isHost: state.you.isHost,
@@ -299,11 +344,15 @@ Page({
       myReady: me ? me.ready : false,
       baseCanStart,
       canStart: baseCanStart,
-      maxPlayers: state.maxPlayers || (state.gameType === 'blackjack' ? 6 : 24),
+      maxPlayers: state.maxPlayers || ({blackjack:6,doudizhu:3,bluff:6}[state.gameType] || 24),
       seatIndex: (state.maxPlayers || 6) - 1,
       hasOffline: !allOnline,
       ...configPatch,
     };
+    if (state.gameType === 'bluff' && state.you.isHost) {
+      const humans = state.players.filter(p=>!p.bot).length;
+      if (next.bluffFillBots && next.bluffTableSize < humans) patch.bluffTableSize = Math.max(2,humans);
+    }
     if (state.gameType === 'werewolf' && state.you.isHost) {
       Object.assign(patch, validateRoles(Object.assign({}, this.data, patch)));
       patch.canStart = baseCanStart && !patch.roleError;
@@ -398,6 +447,21 @@ Page({
     this.setData({...patch,baseCanStart:can,canStart:can});
   },
 
+  updateBluffConfig(patch) {
+    if (!this.data.isHost || this.data.inGame) return;
+    const next = {...this.data,...patch};
+    const humans = next.players.filter(p=>!p.bot);
+    const ready = humans.every(p=>p.online !== false && (p.playerId === next.myPlayerId || p.ready));
+    const can = ready && (next.players.length >= 2 || next.bluffFillBots);
+    this.setData({...patch, bluffTableSize:Math.max(2,next.bluffTableSize,humans.length),baseCanStart:can,canStart:can});
+  },
+  onBluffFill(e) { this.updateBluffConfig({bluffFillBots:!!e.detail.value}); },
+  onBluffMode(e) { this.updateBluffConfig({bluffMode:e.currentTarget.dataset.mode}); },
+  onBluffLevel(e) { this.updateBluffConfig({bluffAILevel:e.currentTarget.dataset.level}); },
+  onBluffSize(e) { this.updateBluffConfig({bluffTableSize:this.data.bluffSeatOptions[Number(e.detail.value)]}); },
+  onBluffSeconds(e) { this.updateBluffConfig({bluffSeconds:this.data.bluffSecondsOptions[Number(e.detail.value)]}); },
+  onBluffTruth(e) { this.updateBluffConfig({bluffTruthDare:!!e.detail.value}); },
+
   onFillBots(e) {
     if (this.data.isHost && this.data.phase === 'waiting') this.updateCardStart({fillBots:!!e.detail.value});
   },
@@ -410,8 +474,24 @@ Page({
     }
   },
 
+  async onBotAdjust(e) {
+    if (!this.data.isHost || this.data.inGame || this.data.botSending || this.capacitySending) return;
+    const delta = Number(e.currentTarget.dataset.delta);
+    const count = this.data.botCount + delta;
+    if (![1,-1].includes(delta) || count < 0 || count + this.data.humanCount > this.data.maxPlayers) return;
+    this.setData({botSending:true});
+    try {
+      const state = await ws.request('room.configure', {botCount:count}, {expectRoomId:this.roomId});
+      if (state && state.roomId===this.roomId) this.applyState(state);
+    } catch(error) {
+      showLocalError(error,'修改 AI 座位失败');
+    } finally {
+      this.setData({botSending:false});
+    }
+  },
+
   async onBlackjackCapacity(e) {
-    if (!this.data.isHost || this.data.phase !== 'waiting' || this.capacitySending) return;
+    if (!this.data.isHost || this.data.inGame || this.capacitySending || this.data.botSending) return;
     const maxPlayers = this.data.seatOptions[Number(e.detail.value)];
     if (!maxPlayers || maxPlayers < this.data.players.length) {
       wx.showToast({title:'上限不能小于当前房间人数',icon:'none'});
@@ -472,6 +552,7 @@ Page({
   },
 
   onStartTap() {
+    if (this.data.botSending || this.capacitySending) return;
     let payload = {};
     if (this.data.gameType === 'bomb') {
       const range = validateRange(this.data.bombLow, this.data.bombHigh);
@@ -495,6 +576,14 @@ Page({
         return;
       }
       payload={dealerMode:this.data.dealerMode,truthDare:!!this.data.blackjackTruthDare};
+    }
+    if (this.data.gameType === 'bluff') {
+      if (!this.data.baseCanStart) {
+        wx.showToast({title:'邀请好友或开启 AI 补位',icon:'none'});
+        return;
+      }
+      payload = {mode:this.data.bluffMode, aiLevel:this.data.bluffAILevel, fillBots:this.data.bluffFillBots,
+        tableSize:this.data.bluffTableSize, turnSeconds:this.data.bluffSeconds, truthDare:this.data.bluffTruthDare};
     }
     if (BOARD_GAMES.includes(this.data.gameType)) {
       if (!this.data.canStart) {

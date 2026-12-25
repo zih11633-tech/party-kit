@@ -3,7 +3,7 @@
     <view class="heading"><text>第 {{round}} 局</text><text>已走 {{moveCount}} 步</text></view>
     <view wx:for="{{players}}" wx:key="side" class="side-row">
       <view class="side-stone {{item.side}}"></view>
-      <text>{{item.label}} · {{item.nickname}}{{item.me ? '（我）' : ''}}{{item.bot ? ' · AI' : ''}}{{!item.online ? ' · 离线' : ''}}</text>
+      <text>{{item.label}} · {{item.nickname}}{{item.me ? '（我）' : ''}}{{item.bot ? ' · AI' : ''}}{{item.offlineAuto ? ' · 离线托管' : (!item.online ? ' · 离线' : '')}}</text>
     </view>
     <view wx:if="{{phase === 'playing'}}" class="turn {{myTurn ? 'active-turn' : ''}}">{{turnLabel}}</view>
     <view wx:if="{{checkLabel}}" class="check">{{checkLabel}}</view>

@@ -8,7 +8,8 @@
     "pages/wheel/wheel",
     "pages/doudizhu/doudizhu",
     "pages/blackjack/blackjack",
-    "pages/board/board"
+    "pages/board/board",
+    "pages/bluff/bluff"
   ],
   "window": {
     "navigationBarTitleText": "聚会工具箱",

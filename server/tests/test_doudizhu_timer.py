@@ -221,23 +221,21 @@ def test_websocket_background_timer_stale_action_reconnect_and_cancel(client, cl
         assert all(s["game"]["stage"] == "cards" and s["game"]["doubles"] == dict.fromkeys(ids,1) for s in ss)
         actor = ids.index(ss[0]["game"]["currentPlayerId"])
         before = ss[actor]
-        # 断线不停止计时，未在线玩家同样由 AI 出牌。
+        # 断线后立即进入临时 AI 托管，重连自动恢复手动控制。
         clients[actor].close()
-        for i,c in enumerate(clients):
-            if i != actor:
-                assert recv(c)["game"]["deadlineAt"] == before["game"]["deadlineAt"]
-        clock[0] = before["game"]["deadlineAt"]
+        offline = [recv(c) for i,c in enumerate(clients) if i != actor]
+        assert all(s["game"]["deadlineAt"] < before["game"]["deadlineAt"] for s in offline)
+        assert all(s["game"]["turnId"] != before["game"]["turnId"] and ids[actor] in s["game"]["offlineAutoIds"] for s in offline)
+        clock[0] = offline[0]["game"]["deadlineAt"]
         online = [recv(c) for i,c in enumerate(clients) if i != actor]
-        assert all(ids[actor] in s["game"]["autoPlayers"] and s["game"]["lastAutoAction"]["action"] == "play" for s in online)
+        assert all(ids[actor] not in s["game"]["autoPlayers"] and s["game"]["lastAutoAction"]["action"] == "play" for s in online)
         clients[actor] = stack.enter_context(client.websocket_connect("/ws"))
         send(clients[actor],"room.join",roomId=room,token=before["you"]["token"])
         ss = states()
-        assert ids[actor] in ss[actor]["game"]["autoPlayers"]
+        assert all(ids[actor] not in s["game"]["offlineAutoIds"] and ids[actor] not in s["game"]["autoPlayers"] for s in ss)
         assert len(ss[actor]["game"]["myHand"]) < len(before["game"]["myHand"])
-        deadline = ss[0]["game"]["deadlineAt"]
-        send(clients[actor],"game.action",action="auto.cancel")
-        ss = states()
-        assert all(ids[actor] not in s["game"]["autoPlayers"] and s["game"]["deadlineAt"] == deadline for s in ss)
+        assert all(s["game"]["deadlineAt"] == online[0]["game"]["deadlineAt"] for s in ss)
+
 
 
 def test_late_manual_action_and_timeout_are_serialized(clock):

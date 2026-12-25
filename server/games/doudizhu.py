@@ -111,7 +111,7 @@ def start_game(player_ids, host_id, config=None, previous=None, bot_ids=None):
         "roundScores": {}, "spring": None, "revealedId": None,
         "candidateId": None, "callerId": None, "robQueue": [], "robs": [],
         "truthDare": enabled, "challenges": {},
-        "autoPlayers": bots.copy(), "botIds": bots, "lastAutoAction": None,
+        "autoPlayers": bots.copy(), "botIds": bots, "offlineAutoIds": [], "lastAutoAction": None,
     }
     reset_timer(game)
     return game
@@ -121,7 +121,7 @@ def reset_timer(game, now=None):
     """只在新回合/阶段或当前玩家取消托管时重新计时。"""
     stage = game["stage"]
     duration = {"bidding": BID_MS, "robbing": ROB_MS, "doubling": DOUBLE_MS, "cards": PLAY_MS}.get(stage, 0)
-    if (stage == "cards" and game["currentPlayerId"] in game["autoPlayers"]) or (stage in ("bidding","robbing") and game["currentPlayerId"] in game["botIds"]):
+    if (stage == "cards" and game["currentPlayerId"] in [*game["autoPlayers"], *game.get("offlineAutoIds", [])]) or (stage in ("bidding","robbing") and game["currentPlayerId"] in [*game["botIds"], *game.get("offlineAutoIds", [])]):
         duration = AUTO_MS
     game["turnId"] = uuid.uuid4().hex if duration else None
     game["deadlineAt"] = (now_ms() if now is None else now) + duration if duration else None
@@ -144,13 +144,15 @@ def cancel_auto(game, player_id):
 def expire_turn(game, player_ids, now=None):
     """服务端超时动作，复用实际出牌校验与结算逻辑。"""
     now = now_ms() if now is None else now
-    if not expired(game, now):
-        return None
     stage = game["stage"]
+    due = expired(game, now)
+    offline_pending = [p for p in game.get("offlineAutoIds", []) if p not in game["doubles"]] if stage == "doubling" else []
+    if not due and not offline_pending:
+        return None
     actor = game["currentPlayerId"]
     before_turn = game["turnId"]
     if stage == "doubling":
-        actors = [p for p in player_ids if p not in game["doubles"]]
+        actors = [p for p in player_ids if p not in game["doubles"]] if due else offline_pending
         phase = "playing"
         for p in actors:
             phase = _apply_action(game, player_ids, p, "double", {"factor": 1})
@@ -159,23 +161,24 @@ def expire_turn(game, player_ids, now=None):
         actors = [actor]
         if stage == "bidding":
             from .doudizhu_ai import choose_bid
-            bid = choose_bid(game["hands"][actor], len(game["bids"]) == 2) if actor in game["botIds"] else 0
+            bid = choose_bid(game["hands"][actor], len(game["bids"]) == 2) if actor in [*game["botIds"], *game.get("offlineAutoIds", [])] else 0
             action, payload = "bid", {"bid": bid}
         elif stage == "robbing":
             from .doudizhu_ai import choose_rob
-            rob = choose_rob(game["hands"][actor]) if actor in game["botIds"] else False
+            rob = choose_rob(game["hands"][actor]) if actor in [*game["botIds"], *game.get("offlineAutoIds", [])] else False
             action, payload = "rob", {"rob": rob}
         elif stage == "cards":
             from .doudizhu_ai import choose_action
-            if actor not in game["autoPlayers"]:
+            if actor not in game["autoPlayers"] and actor not in game.get("offlineAutoIds", []):
                 game["autoPlayers"].append(actor)
             action, payload = choose_action(game["hands"][actor], game["lastPlay"], actor, game["landlordId"])
         else:
             return None
         phase = _apply_action(game, player_ids, actor, action, payload)
-    reset_timer(game, now)
+    if stage != "doubling" or game["stage"] != "doubling":
+        reset_timer(game, now)
     game["lastAutoAction"] = {"playerIds": actors, "action": action, "turnId": before_turn}
-    if actor in game["botIds"] and stage in ("bidding","robbing"):
+    if actor in [*game["botIds"], *game.get("offlineAutoIds", [])] and stage in ("bidding","robbing"):
         game["lastAutoAction"].update(payload)
     return phase
 
@@ -295,6 +298,7 @@ def _apply_action(game, player_ids, player_id, action, payload):
         elif len(game["bids"]) == 3:
             replacement = start_game(player_ids, player_id, previous=game)
             replacement["round"] = game["round"]
+            replacement["offlineAutoIds"] = list(game.get("offlineAutoIds", []))
             game.clear()
             game.update(replacement)
         else:
@@ -366,5 +370,5 @@ def public_snapshot(game, phase, viewer_id=None, is_host=False):
         "revealedHand": game["hands"][game["revealedId"]] if game["revealedId"] else [],
         "truthDare": game["truthDare"], "challenges": list(game["challenges"].values()),
         "turnId": game["turnId"], "deadlineAt": game["deadlineAt"], "durationMs": game["durationMs"],
-        "serverNow": now_ms(), "autoPlayers": game["autoPlayers"], "botIds": game["botIds"], "lastAutoAction": game["lastAutoAction"],
+        "serverNow": now_ms(), "autoPlayers": game["autoPlayers"], "botIds": game["botIds"], "offlineAutoIds": game.get("offlineAutoIds", []), "lastAutoAction": game["lastAutoAction"],
     }

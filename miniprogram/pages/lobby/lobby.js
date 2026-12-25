@@ -2,9 +2,10 @@ const ws = require('../../utils/ws');
 const roomExit = require('../../utils/room-exit');
 
 const GAMES = [
+  { key: "bluff", name: "虚实牌局", desc: "暗牌吹牛、质疑揭穿，好友联机或 AI 补位", available: true },
   { key: "gomoku", name: "五子棋", desc: "自由五连，好友联机或 AI 对战", available: true },
   { key: "xiangqi", name: "中国象棋", desc: "双人对弈，规则校验与 AI 对手", available: true },
-  { key: "blackjack", name: "21 点", desc: "单人或多人，随机真人庄家或 AI 庄家", available: true },
+  { key: "blackjack", name: "21 点", desc: "好友联机、AI 补位与随机庄家", available: true },
   { key: "doudizhu", name: "斗地主", desc: "好友联机或 AI 补位，抢地主、加倍与积分", available: true },
   { key: 'bomb', name: '数字炸弹', desc: '轮流猜数，猜中炸弹的人输', available: true },
   { key: 'truth', name: '真心话大冒险', desc: '对局内选择题库，不重复抽题', available: true },

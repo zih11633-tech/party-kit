@@ -54,7 +54,7 @@ def draw(game):
 
 def reset_timer(game, now=None):
     duration = 0 if game["stage"] == "finished" else (
-        AI_MS if game["stage"] == "dealer" and game["dealerId"] == AI_DEALER else PLAYER_MS
+        AI_MS if game["currentPlayerId"] in [AI_DEALER, *game.get("botIds", []), *game.get("offlineAutoIds", [])] else PLAYER_MS
     )
     game["durationMs"] = duration
     game["deadlineAt"] = (now_ms() if now is None else now) + duration if duration else None
@@ -70,22 +70,26 @@ def advance(game):
     game.update(stage="dealer",currentPlayerId=game["dealerId"],currentHandIndex=None)
 
 
-def start_game(player_ids, host_id, config=None, previous=None):
+def start_game(player_ids, host_id, config=None, previous=None, bot_ids=None):
     config, previous = config or {}, previous or {}
     if not 1 <= len(player_ids) <= MAX_PLAYERS:
-        raise GameError("INVALID_PLAYERS", "21 点支持 1～12 名真人玩家")
+        raise GameError("INVALID_PLAYERS", "21 点支持 1～12 个牌桌座位")
     mode = config.get("dealerMode", previous.get("dealerMode", "ai" if len(player_ids) == 1 else "random"))
     if mode not in ("ai", "random", "rotate"):
-        raise GameError("INVALID_CONFIG", "请选择 AI 庄家、随机真人庄家或真人轮庄")
+        raise GameError("INVALID_CONFIG", "请选择 AI 庄家、随机庄家或真人轮庄")
     if mode != "ai" and len(player_ids) < 2:
-        raise GameError("NEED_MORE_PLAYERS", "真人坐庄至少需要两名玩家")
+        raise GameError("NEED_MORE_PLAYERS", "随机或轮流坐庄至少需要两个牌桌座位")
     enabled = linkage.validate_enabled(config.get("truthDare", previous.get("truthDare", False)))
+    bots = list(bot_ids or [])
+    humans = [p for p in player_ids if p not in bots]
+    if not humans or len(set(bots)) != len(bots) or any(p not in player_ids for p in bots):
+        raise GameError("INVALID_PLAYERS", "牌桌必须包含真人，AI 座位必须有效")
     dealer = AI_DEALER
     if mode == "random":
         dealer = random.choice(player_ids)
     elif mode == "rotate":
         prior = previous.get("dealerId")
-        dealer = player_ids[(player_ids.index(prior)+1) % len(player_ids)] if prior in player_ids else player_ids[0]
+        dealer = humans[(humans.index(prior)+1) % len(humans)] if prior in humans else humans[0]
     order = [p for p in player_ids if p != dealer]
     # 四副牌，每局重新洗牌；牌 ID 唯一，避免人数/分牌导致牌堆不足。
     shoe = list(range(52*4))
@@ -94,7 +98,7 @@ def start_game(player_ids, host_id, config=None, previous=None):
             "hands":{}, "dealerCards":[], "stage":"players", "currentPlayerId":None,
             "currentHandIndex":None, "scores":{p:previous.get("scores",{}).get(p,0) for p in [*player_ids,AI_DEALER]},
             "round":previous.get("round",0)+1,"roundScores":{},"truthDare":enabled,
-            "challenges":{}, "lastAutoAction":None, "phase":"playing"}
+            "challenges":{}, "lastAutoAction":None, "phase":"playing", "botIds":bots, "offlineAutoIds":[]}
     dealt = {p:[] for p in order}
     for _ in range(2):
         for p in order:
@@ -163,7 +167,7 @@ def settle(game):
     for p, delta in deltas.items():
         game["scores"][p] += delta
     game.update(stage="finished",phase="finished",currentPlayerId=None,currentHandIndex=None,roundScores=deltas)
-    linkage.prepare(game, [p for p,d in deltas.items() if p != AI_DEALER and d < 0])
+    linkage.prepare(game, [p for p,d in deltas.items() if p != AI_DEALER and p not in game.get("botIds", []) and d < 0])
 
 
 def _apply_action(game, player_id, action):
@@ -223,7 +227,18 @@ def expire_turn(game, player_ids, now=None):
     if game["deadlineAt"] is None or now < game["deadlineAt"]:
         return None
     p = game["currentPlayerId"]
-    action = dealer_action(game) if game["stage"] == "dealer" else "stand"
+    if game["stage"] == "dealer":
+        action = dealer_action(game)
+    elif p in game.get("botIds", []) or p in game.get("offlineAutoIds", []):
+        # 闲家只使用自己的当前手牌和公开的庄家明牌，不读取庄家暗牌或牌堆。
+        hand = game["hands"][p][game["currentHandIndex"]]
+        value = points(hand["cards"])
+        up = min(rank(game["dealerCards"][0]), 10)
+        if up == 1:
+            up = 11
+        action = "hit" if value < 12 or (value < 17 and (up >= 7 or value == 12 and up < 4)) else "stand"
+    else:
+        action = "stand"
     turn = game["turnId"]
     _apply_action(game,p,action)
     game["lastAutoAction"] = {"playerIds":[p],"action":action,"turnId":turn}
@@ -232,7 +247,7 @@ def expire_turn(game, player_ids, now=None):
 
 
 def set_linkage(game, enabled):
-    linkage.set_enabled(game,enabled,[p for p,d in game["roundScores"].items() if p != AI_DEALER and d < 0])
+    linkage.set_enabled(game,enabled,[p for p,d in game["roundScores"].items() if p != AI_DEALER and p not in game.get("botIds", []) and d < 0])
 
 
 def choose_challenge(game, player_id, payload):
@@ -253,4 +268,5 @@ def public_snapshot(game, phase, viewer_id=None, is_host=False):
             "currentPlayerId":game["currentPlayerId"],"currentHandIndex":game["currentHandIndex"],
             "availableActions":actions,"round":game["round"],"scores":game["scores"],"roundScores":game["roundScores"],
             "truthDare":game["truthDare"], "challenges":list(game["challenges"].values()),"turnId":game["turnId"],
+            "botIds":game.get("botIds", []), "offlineAutoIds":game.get("offlineAutoIds", []),
             "deadlineAt":game["deadlineAt"],"durationMs":game["durationMs"],"serverNow":now_ms(),"lastAutoAction":game["lastAutoAction"]}

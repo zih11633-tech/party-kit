@@ -32,7 +32,7 @@ def start(player_ids, host_id, colors, board, previous=None, bot_ids=None):
         "phase": "playing", "stage": "playing",
         "board": board, "sides": dict(zip(colors, (first, other))),
         "currentSide": colors[0], "currentPlayerId": first,
-        "botIds": list(bot_ids or []),
+        "botIds": list(bot_ids or []), "offlineAutoIds": [],
         "turnId": None, "deadlineAt": None,
         "lastMove": None, "moveCount": 0,
         "round": previous.get("round", 0) + 1,
@@ -48,7 +48,7 @@ def reset_turn(game, now=None):
         game["deadlineAt"] = None
     else:
         game["turnId"] = uuid.uuid4().hex
-        game["deadlineAt"] = (now_ms() if now is None else now) + AI_MS if game["currentPlayerId"] in game["botIds"] else None
+        game["deadlineAt"] = (now_ms() if now is None else now) + AI_MS if game["currentPlayerId"] in [*game["botIds"], *game.get("offlineAutoIds", [])] else None
 
 
 def opposite(game, side):
@@ -94,12 +94,12 @@ def valid_pos(row, col, rows, cols):
 
 def ai_due(game, now=None):
     now = now_ms() if now is None else now
-    return (game["phase"] == "playing" and game["currentPlayerId"] in game["botIds"]
+    return (game["phase"] == "playing" and game["currentPlayerId"] in [*game["botIds"], *game.get("offlineAutoIds", [])]
             and game["deadlineAt"] is not None and now >= game["deadlineAt"])
 
 
 def public(game):
     return {key: game[key] for key in (
-        "board", "sides", "currentSide", "currentPlayerId", "botIds", "turnId",
+        "board", "sides", "currentSide", "currentPlayerId", "botIds", "offlineAutoIds", "turnId",
         "deadlineAt", "lastMove", "moveCount", "round", "winnerId", "winnerSide", "resultReason"
     )}

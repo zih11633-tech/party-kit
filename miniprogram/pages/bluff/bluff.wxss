@@ -1,0 +1,21 @@
+.page{padding:24rpx 24rpx 48rpx;}
+.panel{background:#fff;border-radius:18rpx;padding:24rpx;margin-bottom:20rpx;}
+.headline{text-align:center;}
+.target{font-size:48rpx;font-weight:700;margin:12rpx 0;color:#263d52;}
+.status,.hint,.details{font-size:24rpx;color:#67737f;}
+.person{padding:14rpx 10rpx;border-bottom:1rpx solid #edf0f4;}
+.person.current{background:#edf4ff;border-radius:10rpx;}
+.section{font-weight:600;margin-bottom:12rpx;}
+.hand{display:flex;justify-content:center;flex-wrap:wrap;gap:12rpx;padding:20rpx 0;}
+.tile{width:88rpx;height:126rpx;background:#fff;border:2rpx solid #cfd6df;border-radius:10rpx;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;box-shadow:0 2rpx 6rpx #0000000c;}
+.tile.red{color:#bf3037;}
+.tile.black{color:#26303d;}
+.rank{font-size:34rpx;line-height:1.15;}
+.suit{font-size:40rpx;line-height:1.1;}
+.joker .rank{font-size:27rpx;}
+.wild-label{font-size:15rpx;letter-spacing:0.5rpx;margin-top:8rpx;}
+.tile.selected{background:#dce9ff;border-color:#2769db;transform:translateY(-8rpx);}
+.actions{display:flex;gap:10rpx;margin-top:14rpx;}
+.actions button{flex:1;font-size:28rpx;min-width:0;padding:0 12rpx;}
+.challenge{color:#a33b3b;}
+.switchrow{display:flex;align-items:center;justify-content:space-between;}

@@ -77,14 +77,14 @@ Page({
     }else this.localDeadline=null;
     const players=(state.players||[]).filter(p=>p.playerId!==g.dealerId).map(p=>{
       const id=p.playerId;
-      return {...p,me:id===me,score:(g.scores||{})[id]||0,delta:(g.roundScores||{})[id]||0,
+      return {...p,offlineAuto:(g.offlineAutoIds||[]).includes(id),me:id===me,score:(g.scores||{})[id]||0,delta:(g.roundScores||{})[id]||0,
         hands:((g.hands||{})[id]||[]).map((h,i)=>({...h,key:id+'-'+i,cardViews:h.cards.map(cardView),
           current:g.currentPlayerId===id&&g.currentHandIndex===i,
           info:h.result?RESULTS[h.result]+' · '+(h.delta>0?'+':'')+h.delta: h.natural?'天然21点':STATUS[h.status]||''}))};
     });
     const challenges=(g.challenges||[]).map(c=>({...c,name:name(c.playerId)}));
     const last=g.lastAutoAction;
-    this.setData({stage:g.stage,phase:state.phase,round:g.round||1,dealerName:name(g.dealerId)+(g.dealerId===me?'（我）':'')+(dealer&&dealer.online===false?' · 离线':''),dealerCards:(g.dealerCards||[]).map(cardView),
+    this.setData({stage:g.stage,phase:state.phase,round:g.round||1,dealerName:name(g.dealerId)+(g.dealerId===me?'（我）':'')+(dealer&&dealer.bot?' · AI':(dealer&&dealer.online===false?' · 离线托管':'')),dealerCards:(g.dealerCards||[]).map(cardView),
       dealerPoints:g.dealerPoints,dealerScore:(g.scores||{})[g.dealerId]||0,dealerDelta:(g.roundScores||{})[g.dealerId]||0,
       players,actions:(g.availableActions||[]).map(key=>({key,label:ACTIONS[key]})),myTurn:g.currentPlayerId===me,
       isHost:state.you.isHost,turnName:name(g.currentPlayerId),turnId,truthDare:!!g.truthDare,challenges,

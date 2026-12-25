@@ -82,12 +82,12 @@ Page({
     const engine=level==='master'?g.aiEngine:null;
     const players=Object.keys(g.sides).map(side=>{
       const id=g.sides[side],p=(state.players||[]).find(v=>v.playerId===id)||{};
-      return {side, label:SIDE_NAMES[side], nickname:name(id), me:id===me, bot:!!p.bot, online:p.online!==false};
+      return {side, label:SIDE_NAMES[side], nickname:name(id), me:id===me, bot:!!p.bot, offlineAuto:(g.offlineAutoIds||[]).includes(id), online:p.online!==false};
     });
     this.setData({
       gameType:state.gameType,title:NAMES[state.gameType],phase:state.phase,round:g.round,mySide:SIDE_NAMES[mySide]||'',
       myTurn:playing&&g.currentPlayerId===me,turnId:g.turnId,players,isHost:state.you.isHost,
-      turnLabel:playing?(g.currentPlayerId===me?'轮到你走棋':((state.gameType==='xiangqi'&&(g.botIds||[]).includes(g.currentPlayerId))?'AI 正在思考…':('等待 '+name(g.currentPlayerId)+'（'+SIDE_NAMES[g.currentSide]+'）'))):'',
+      turnLabel:playing?(g.currentPlayerId===me?'轮到你走棋':((g.offlineAutoIds||[]).includes(g.currentPlayerId)?'离线 AI 正在代为走棋…':(state.gameType==='xiangqi'&&(g.botIds||[]).includes(g.currentPlayerId))?'AI 正在思考…':('等待 '+name(g.currentPlayerId)+'（'+SIDE_NAMES[g.currentSide]+'）'))):'',
       resultLabel:playing?'':g.winnerId?(g.winnerId===me?'你赢了':name(g.winnerId)+' 获胜'):'和棋',
       resultReason:REASONS[g.resultReason]||'',checkLabel:playing&&g.checkSide?SIDE_NAMES[g.checkSide]+'被将军':'',
       moveCount:g.moveCount,

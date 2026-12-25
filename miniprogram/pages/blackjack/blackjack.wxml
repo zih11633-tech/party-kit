@@ -14,7 +14,7 @@
     </view>
   </view>
   <view wx:for="{{players}}" wx:key="playerId" class="panel">
-    <view class="table-head"><text>{{item.nickname}}{{item.me ? '（我）' : ''}}{{item.online ? '' : ' · 离线'}}</text><text>{{item.score}} 分 <text wx:if="{{phase === 'finished'}}">({{item.delta > 0 ? '+' : ''}}{{item.delta}})</text></text></view>
+    <view class="table-head"><text>{{item.nickname}}{{item.me ? '（我）' : ''}}{{item.bot ? ' · AI' : (item.offlineAuto ? ' · 离线托管' : (item.online ? '' : ' · 离线'))}}</text><text>{{item.score}} 分 <text wx:if="{{phase === 'finished'}}">({{item.delta > 0 ? '+' : ''}}{{item.delta}})</text></text></view>
     <view wx:for="{{item.hands}}" wx:for-item="hand" wx:for-index="hIndex" wx:key="key" class="hand {{hand.current ? 'active' : ''}}">
       <view>手牌 {{hIndex + 1}} · {{hand.points}} 点 · {{hand.info}} <text wx:if="{{hand.factor === 2}}">×2</text></view>
       <view class="cards"><view wx:for="{{hand.cardViews}}" wx:for-item="card" wx:key="key" class="card {{card.red ? 'red' : ''}}">{{card.label}}{{card.suit}}</view></view>

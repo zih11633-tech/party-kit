@@ -1,0 +1,57 @@
+<view class="page">
+  <view class="panel headline">
+    <view>{{modeName}}模式 · 第 {{round}} 局 / 第 {{handNumber}} 小轮</view>
+    <view class="target">目标牌：{{target}}</view>
+    <view wx:if="{{stage === 'cards'}}" class="status">{{isMyTurn ? '轮到你' : turnName + ' 的回合'}} · {{secondsLeft}} 秒</view>
+    <view wx:elif="{{stage === 'between'}}" class="status">{{secondsLeft}} 秒后重新发牌</view>
+    <view wx:else class="status">本局结束</view>
+  </view>
+  <view class="panel">
+    <view wx:for="{{players}}" wx:key="playerId" class="person {{item.current ? 'current' : ''}}">
+      <view><text>{{item.nickname}}</text><text wx:if="{{item.bot}}" class="hint"> AI</text><text wx:if="{{item.eliminated}}" class="hint"> 已淘汰</text><text wx:if="{{!item.online}}" class="hint"> 离线</text><text wx:if="{{item.auto && !item.bot}}" class="hint"> 托管</text></view>
+      <view class="details">{{item.count}} 张 · {{item.score}} 累积分 · 本局 {{item.delta}}<text wx:if="{{mode !== 'points'}}"> · 信誉 {{item.reputation}}</text></view>
+    </view>
+  </view>
+  <view class="panel">
+    <view class="section">{{lastText}}</view>
+    <view wx:if="{{stage !== 'cards'}}">
+      <view>{{resultText}}</view>
+      <view wx:if="{{revealedText}}">翻牌：{{revealedText}}</view>
+      <view class="hint">{{penaltyText}}</view>
+    </view>
+    <view wx:if="{{stage === 'cards'}}">
+      <view class="hand">
+        <view wx:for="{{hand}}" wx:key="id" class="tile {{item.selected?'selected':''}} {{item.red?'red':'black'}} {{item.joker?'joker':''}}" data-id="{{item.id}}" bindtap="onCardTap">
+          <text class="rank">{{item.label}}</text>
+          <text wx:if="{{item.suitText}}" class="suit">{{item.suitText}}</text>
+          <text wx:else class="wild-label">JOKER</text>
+        </view>
+      </view>
+      <view class="hint" wx:if="{{isMyTurn && !autoActive && !finalChoice}}">选 1～3 张牌暗出，声明均为目标点数（大小王百搭）；不必真的相符。</view>
+      <view class="hint" wx:if="{{finalChoice}}">最后一手牌：必须质疑或放行。</view>
+      <view class="actions">
+        <button wx:if="{{!finalChoice}}" type="primary" bindtap="onPlay" disabled="{{!isMyTurn || !selectedIds.length || sending || clockExpired || autoActive}}">暗出（{{selectedIds.length}}）</button>
+        <button wx:else type="primary" bindtap="onAccept" disabled="{{!isMyTurn || sending || clockExpired || autoActive}}">放行</button>
+        <button class="challenge" bindtap="onChallenge" disabled="{{!isMyTurn || !canChallenge || sending || clockExpired || autoActive}}">质疑</button>
+      </view>
+      <button wx:if="{{autoActive}}" bindtap="onCancelAuto" disabled="{{sending}}">取消托管</button>
+    </view>
+  </view>
+  <view class="panel" wx:if="{{isHost || truthDare}}">
+    <view class="switchrow"><text>真心话大冒险联动</text><switch wx:if="{{isHost}}" checked="{{truthDare}}" bindchange="onTruthToggle" disabled="{{sending}}"/><text wx:else>已开启</text></view>
+    <view wx:if="{{truthDare}}" class="hint">本局最终败方可任选真心话、大冒险或跳过。</view>
+    <view wx:if="{{truthDare && phase === 'finished'}}" wx:for="{{challenges}}" wx:key="playerId">
+      <view>{{item.name}}：{{item.status === 'pending' ? '待选择' : (item.status === 'skipped' ? '已跳过' : item.text)}}</view>
+    </view>
+    <view wx:if="{{canChooseChallenge}}" class="actions">
+      <button data-kind="truth" bindtap="onChallengeChoose" disabled="{{sending}}">真心话</button>
+      <button data-kind="dare" bindtap="onChallengeChoose" disabled="{{sending}}">大冒险</button>
+      <button data-kind="skip" bindtap="onChallengeChoose" disabled="{{sending}}">跳过</button>
+    </view>
+  </view>
+  <view wx:if="{{phase === 'finished'}}" class="panel">
+    <view class="section">获胜：{{winnerText}}</view>
+    <button wx:if="{{isHost}}" type="primary" bindtap="onRestart" disabled="{{sending}}">按原设置再来一局</button>
+  </view>
+  <view class="actions"><button bindtap="onBackTap">返回房间</button><button bindtap="onLeaveTap">离开房间</button></view>
+</view>

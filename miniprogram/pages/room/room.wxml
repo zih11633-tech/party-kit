@@ -11,7 +11,7 @@
       <view class="phase-tag">{{phaseLabel}}</view>
     </view>
     <view wx:if="{{showCardScores}}" class="hint">已结算 {{completedRounds}} 局 · 累计积分随房间保留</view>
-    <view wx:if="{{hasOffline}}" class="hint">离线成员可在 60 秒内重连，超时自动释放座位。</view>
+    <view wx:if="{{hasOffline}}" class="hint">离线成员可在 60 秒内重连，超时自动释放座位。{{aiSeatGame || isBoardGame ? "对局内由 AI 临时托管。" : ""}}</view>
     <view class="player-list">
       <view wx:for="{{players}}" wx:key="playerId" class="player-row">
         <view class="player-name">
@@ -28,6 +28,16 @@
         </view>
       </view>
     </view>
+  </view>
+
+  <view wx:if="{{aiSeatGame}}" class="panel">
+    <view class="panel-title">牌桌座位</view>
+    <view class="mode-row"><text>{{humanCount}} 真人 + {{botCount}} AI</text><text>共 {{players.length}} / {{maxPlayers}} 席</text></view>
+    <view wx:if="{{isHost && !inGame}}" class="bot-controls">
+      <button size="mini" data-delta="-1" bindtap="onBotAdjust" disabled="{{botCount === 0 || botSending}}">移除 AI</button>
+      <button size="mini" data-delta="1" bindtap="onBotAdjust" disabled="{{players.length >= maxPlayers || botSending}}">添加 AI</button>
+    </view>
+    <view class="hint">等待及结算时，好友加入可替换一个 AI 席位；进行中的对局不换人。</view>
   </view>
 
   <view wx:if="{{isBoardGame}}" class="panel">
@@ -49,24 +59,42 @@
   </view>
   <view wx:if="{{gameType === 'doudizhu'}}" class="panel">
     <view>三人牌桌 · 可邀请好友或 AI 补位</view>
-    <view wx:if="{{isHost && phase === 'waiting'}}" class="mode-row">
-      <text>人数不足时 AI 补位</text><switch checked="{{fillBots}}" bindchange="onFillBots" />
-    </view>
     <view wx:if="{{isHost && !inGame}}" class="mode-row">
       <text>真心话大冒险联动</text>
       <switch checked="{{doudizhuTruthDare}}" bindchange="onDoudizhuTruthToggle" />
     </view>
   </view>
+  <view wx:if="{{gameType === 'bluff'}}" class="panel">
+    <view class="panel-title">2～6 人 · 暗牌质疑</view>
+    <view wx:if="{{isHost && !inGame}}">
+      <view class="mode-row">
+        <view class="mode-chip {{bluffMode === 'reputation' ? 'mode-active' : ''}}" data-mode="reputation" bindtap="onBluffMode">信誉</view>
+        <view class="mode-chip {{bluffMode === 'heartbeat' ? 'mode-active' : ''}}" data-mode="heartbeat" bindtap="onBluffMode">心跳</view>
+        <view class="mode-chip {{bluffMode === 'points' ? 'mode-active' : ''}}" data-mode="points" bindtap="onBluffMode">积分</view>
+      </view>
+      <view class="hint">{{bluffMode === 'points' ? '五小轮累计积分决胜' : (bluffMode === 'heartbeat' ? '随机扣除信誉，失误越多风险越高' : '三点信誉，耗尽淘汰')}}</view>
+      <view class="mode-row">
+        <text>AI 难度</text>
+        <view class="mode-chip {{bluffAILevel === 'normal' ? 'mode-active' : ''}}" data-level="normal" bindtap="onBluffLevel">普通</view>
+        <view class="mode-chip {{bluffAILevel === 'hard' ? 'mode-active' : ''}}" data-level="hard" bindtap="onBluffLevel">困难</view>
+        <view class="mode-chip {{bluffAILevel === 'inferno' ? 'mode-active' : ''}}" data-level="inferno" bindtap="onBluffLevel">炼狱</view>
+      </view>
+      <picker range="{{bluffSecondsOptions}}" bindchange="onBluffSeconds">
+        <view class="mode-row"><text>出牌倒计时</text><text>{{bluffSeconds}} 秒 ›</text></view>
+      </picker>
+      <view class="mode-row"><text>真心话大冒险联动</text><switch checked="{{bluffTruthDare}}" bindchange="onBluffTruth"/></view>
+    </view>
+  </view>
   <view wx:if="{{gameType === 'blackjack'}}" class="panel">
-    <view>当前 {{players.length}} / {{maxPlayers}} 名真人 · 固定娱乐积分</view>
-    <picker wx:if="{{isHost && phase === 'waiting'}}" mode="selector" range="{{seatOptions}}" value="{{seatIndex}}" bindchange="onBlackjackCapacity">
+    <view>当前 {{players.length}} / {{maxPlayers}} 个座位 · 固定娱乐积分</view>
+    <picker wx:if="{{isHost && !inGame}}" mode="selector" range="{{seatOptions}}" value="{{seatIndex}}" bindchange="onBlackjackCapacity">
       <view class="mode-row"><text>房间人数上限</text><text>{{maxPlayers}} 人 ›</text></view>
     </picker>
     <view wx:if="{{isHost && !inGame}}">
       <view class="mode-row">
         <view class="mode-chip {{dealerMode === 'ai' ? 'mode-active' : ''}}" data-mode="ai" bindtap="onDealerMode">AI 庄家</view>
-        <view class="mode-chip {{dealerMode === 'random' ? 'mode-active' : ''}}" data-mode="random" bindtap="onDealerMode">随机真人庄家</view>
-        <view class="mode-chip {{dealerMode === 'rotate' ? 'mode-active' : ''}}" data-mode="rotate" bindtap="onDealerMode">真人轮庄（2人起）</view>
+        <view class="mode-chip {{dealerMode === 'random' ? 'mode-active' : ''}}" data-mode="random" bindtap="onDealerMode">随机庄家（含 AI）</view>
+        <view class="mode-chip {{dealerMode === 'rotate' ? 'mode-active' : ''}}" data-mode="rotate" bindtap="onDealerMode">真人轮庄</view>
       </view>
       <view class="mode-row"><text>真心话大冒险联动</text><switch checked="{{blackjackTruthDare}}" bindchange="onBlackjackTruthToggle" /></view>
     </view>
@@ -143,7 +171,7 @@
     <button
       wx:if="{{isHost && !inGame}}"
       class="btn btn-primary"
-      disabled="{{!canStart}}"
+      disabled="{{!canStart || botSending}}"
       bindtap="onStartTap"
     >
       {{gameType === 'werewolf' ? '随机发牌' : '开始游戏'}}
@@ -153,7 +181,7 @@
   </view>
 
   <view class="hint" wx:if="{{isHost && !inGame && !canStart}}">
-    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : (gameType === 'doudizhu' ? '邀请好友或开启 AI 补位，并等待真人玩家准备' : (gameType === 'blackjack' ? '请等待所有玩家在线并准备，真人坐庄至少两人' : (isBoardGame ? '邀请好友准备，或开启单人 AI 对战' : '至少 2 名玩家，且所有成员准备后才能开始')))}}
+    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : ((gameType === 'doudizhu' || gameType === 'bluff') ? '邀请好友或添加 AI，并等待真人玩家准备' : (gameType === 'blackjack' ? '请等待所有玩家在线并准备，随机/轮庄至少两个座位' : (isBoardGame ? '邀请好友准备，或开启单人 AI 对战' : '至少 2 名玩家，且所有成员准备后才能开始')))}}
   </view>
   <view class="hint" wx:if="{{gameType === 'werewolf' && isHost && inGame}}">
     身份已分发，点击进入游戏查看

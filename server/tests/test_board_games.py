@@ -253,4 +253,7 @@ def test_chess_disconnect_restore(kind,client):
             send(restored,"room.join",roomId=initial["roomId"],token=other["token"])
             a,b=state(host),state(restored)
             assert b["you"]==other and b["game"]["board"]==offline["game"]["board"]
-            assert b["game"]["turnId"]==offline["game"]["turnId"]
+            assert other["playerId"] in offline["game"]["offlineAutoIds"]
+            assert other["playerId"] not in b["game"]["offlineAutoIds"]
+            assert b["game"]["turnId"]!=offline["game"]["turnId"]
+            assert b["game"]["deadlineAt"] is None
