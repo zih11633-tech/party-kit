@@ -26,7 +26,7 @@
 
 | type | payload | 说明 |
 |---|---|---|
-| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }`；真心话可带 `"category": "family"` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu`；真心话 `category` 取 `mixed`（缺省）/ `family` / `classmate` / `friends` / `crush` / `icebreaker` / `workplace` / `couple` / `holiday`；房主自动准备 |
+| `room.create` | `{ "nickname": "小明", "gameType": "bomb" }`；真心话可带 `"category": "family"` | 建房；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu` / `blackjack`；真心话 `category` 取 `mixed`（缺省）/ `family` / `classmate` / `friends` / `crush` / `icebreaker` / `workplace` / `couple` / `holiday`；房主自动准备 |
 | `room.join` | `{ "roomId": "482913", "nickname": "小红" }` | 加入房间（仅 `waiting` 阶段可加入） |
 | `room.join`（重连） | `{ "roomId": "482913", "token": "..." }` | 带 `token` 恢复座位；`nickname` 可省略或传空串（保留原昵称），传非空则更新昵称 |
 | `room.leave` | `{}` | 主动离开房间；房主离开时自动转移房主，房间无人则关闭 |
@@ -38,7 +38,7 @@
 ### 房间号与人数
 
 - 房间号为 6 位数字，由服务端生成。
-- 数字炸弹、真心话大冒险单房间最多 9 名成员；狼人杀身份分发房间最多 24 名成员（含房主）；斗地主房间正好 3 人才能开始，最多 3 人。
+- 数字炸弹、真心话大冒险单房间最多 9 名成员；狼人杀身份分发房间最多 24 名成员（含房主）；斗地主牌桌正好 3 个座位，允许 AI 补位；21 点房间 1～6 名真人，真人轮庄至少两人。
 - 至少 2 名玩家、且所有非房主玩家都已准备，房主才能开始游戏。狼人杀自由发牌要求身份牌总数等于参与人数；仅选择经典规则时限制 6~8 名参与者。
 
 ## 服务端 → 客户端
@@ -151,6 +151,21 @@
 - 每名农民与地主独立结算：分值 = 底分 × 公共倍率 × 地主个人倍率 × 本农民个人倍率。地主胜时各农民扣对应分、地主加两者之和；农民胜时反之。每局分数之和为 0，允许负分。
 - 快照 `roundScores` 是本局增减分，`scores` 是累计积分，`round` 为局数，`multipliers` 列出每次公共倍增原因，`spring` 标识春天类型。仅服务端结算一次，不接受客户端上传积分。
 - 房主重开保留积分，重置本局角色、牌、倍数、挑战；断线重连保留积分和当前牌局。任一成员主动离开则整桌回到 waiting，积分随牌局清零，其他成员重新准备。虚拟积分无货币价值，不提供投注。
+
+### 斗地主 AI 补位
+
+等待房间由房主在 `game.start {fillBots:true}` 开启，不足三席由服务端补入机器人（1 真人 + 2 AI 或 2 真人 + 1 AI）。未开启仍需三名真人准备；机器人自动准备、按手牌强度叫抢地主、默认不加倍、托管出牌，无客户端 token 或手牌泄漏。玩家列表 `bot:true`、玩法快照 `botIds` 区分机器人与真人超时托管。机器人纳入虚拟积分结算，但不生成真心话大冒险挑战。连续重开保留同桌机器人及积分；真人主动退出则清除机器人与旧局，新人可重新加入。无人在线时叫地主暂停，机器人不计作在线真人或候选房主。
+
+## 21 点（`gameType: "blackjack"`）
+
+- 房间 1～6 名真人，房主 `game.start {dealerMode:"ai"|"rotate",truthDare:false}`；默认 AI 庄家，真人轮庄至少两人，按房间成员顺序每局轮换。连续重开保留累计积分及配置。
+- 每局重新洗四副牌（0～207 唯一牌 ID，`id%13+1` 是 A～K），闲家及庄家各两张，闲家牌公开，庄家暗牌仅庄家本人可见，进入庄家阶段揭晓。A 自动按 1 或 11，J/Q/K 为 10。仅初始两张非分牌手牌的 21 为天然21点。庄家天然21点直接进入揭晓结算阶段。
+- `stage` 为 players / dealer / finished；`currentPlayerId`、`currentHandIndex`、`availableActions` 指定当前操作。每次动作带当前 `turnId`，拒绝非本人或旧回合动作。
+- `game.action {action:"hit"|"stand"|"split"|"double"|"surrender",turnId:"..."}`：要牌、停牌；同点数牌面（同 rank）初始两张可分两手（仅一次，不再分牌；分 A 每手只补一张即停）；初始两张可加倍，分牌后非分 A 两张也可加倍，摸一张后自动停牌；非分牌初始两张允许投降。21 或爆牌自动结束当前手。
+- 庄家固定规则：小于 17 必须要牌，17 及以上停牌（软17停），若无需要继续比较的手牌则直接结算。AI 庄家每步 1.5 秒自动操作；真人庄家必须执行同一规则，20 秒超时自动按规则操作。闲家每步 20 秒，超时停牌。
+- 固定娱乐积分：普通胜负 ±2，天然21点胜 ±3（对庄家天然21点平局），平局 0，加倍手 ±4，投降 -1；分牌每手独立结算。庄家分数为所有闲家反向之和，AI 庄家也记录虚拟分（`ai_dealer`）。无选择分值、筹码下注或货币系统。
+- 快照包括 `dealerId/dealerMode/dealerCards/dealerPoints/hands/availableActions/roundScores/scores/round`；`dealerCards` 的暗牌为 null，`hands` 的每手含 `cards/points/natural/status/factor/result/delta`，不公开剩余牌堆。倒计时字段与斗地主相同。
+- 使用通用 `challenge.toggle` 与 `challenge.choose`：结算净积分为负的真人每局可抽一次或跳过（庄家为真人也适用），机器人或 AI 庄家不触发。断线恢复原座位、截止时间与积分，主动退出则回等待、重置牌局。
 
 ## 真心话大冒险（`gameType: "truth"`）
 

@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from .games import bomb, truth, werewolf, doudizhu
+from .games import bomb, truth, werewolf, doudizhu, blackjack
 
 logger = logging.getLogger(__name__)
 TIMER_POLL_SECONDS = 0.2
@@ -30,8 +30,9 @@ SUPPORTED_GAMES = {
     "truth": "真心话大冒险",
     "werewolf": "狼人杀",
     "doudizhu": "斗地主",
+    "blackjack": "21 点",
 }
-GAME_MODULES = {"bomb": bomb, "truth": truth, "werewolf": werewolf, "doudizhu": doudizhu}
+GAME_MODULES = {"bomb": bomb, "truth": truth, "werewolf": werewolf, "doudizhu": doudizhu, "blackjack": blackjack}
 # 各玩法进入对局后的阶段名（用于判断是否“游戏进行中”）
 IN_GAME_PHASES = {"playing", "night", "day", "voting"}
 FINISHED_PHASE = "finished"
@@ -54,6 +55,7 @@ class Player:
     ready: bool = False
     online: bool = True
     websocket: WebSocket | None = None
+    bot: bool = False
 
 
 @dataclass
@@ -155,6 +157,7 @@ class RoomManager:
                     "ready": p.ready,
                     "online": p.online,
                     "isHost": p.player_id == room.host_id,
+                    **({"bot": True} if p.bot else {}),
                 }
                 for p in room.players
             ],
@@ -207,22 +210,22 @@ class RoomManager:
             room_id
             for room_id, room in self._rooms.items()
             if now - room.updated_at > ROOM_TTL_SECONDS
-            and not any(player.online for player in room.players)
+            and not any(player.online and not player.bot for player in room.players)
         ]
         for room_id in stale:
             self._rooms.pop(room_id, None)
 
-    async def _expire_doudizhu_locked(self, room: Room) -> bool:
-        if room.game_type != "doudizhu" or room.phase != "playing" or not room.game:
+    async def _expire_timed_locked(self, room: Room) -> bool:
+        if room.game_type not in ("doudizhu","blackjack") or room.phase != "playing" or not room.game:
             return False
         # 全员离线且尚未叫地主时暂停自动重发，避免无限空桌循环。
-        if room.game["stage"] == "bidding" and not any(p.online for p in room.players):
+        if room.game["stage"] == "bidding" and not any(p.online and not p.bot for p in room.players):
             return False
-        phase = doudizhu.expire_turn(room.game, room.player_ids())
+        phase = GAME_MODULES[room.game_type].expire_turn(room.game, room.player_ids())
         if phase is None:
             return False
         room.phase = phase
-        if any(p.online for p in room.players):
+        if any(p.online and not p.bot for p in room.players):
             room.updated_at = time.time()
         await self._broadcast_state(room)
         return True
@@ -233,9 +236,9 @@ class RoomManager:
             self._cleanup_idle_rooms()
             for room in list(self._rooms.values()):
                 try:
-                    await self._expire_doudizhu_locked(room)
+                    await self._expire_timed_locked(room)
                 except Exception:
-                    logger.exception("斗地主房间 %s 超时动作异常", room.room_id)
+                    logger.exception("牌桌房间 %s 超时动作异常", room.room_id)
 
     async def run_timers(self) -> None:
         while True:
@@ -295,7 +298,7 @@ class RoomManager:
 
             # 1) 重连优先：token 命中已有玩家则恢复原座位（不能先离开再查 token）
             if isinstance(token, str) and token:
-                existing = next((p for p in room.players if p.token == token), None)
+                existing = next((p for p in room.players if not p.bot and p.token == token), None)
                 if existing is not None:
                     await self._restore_seat(websocket, room, existing, clean_nickname, seq)
                     return
@@ -313,7 +316,7 @@ class RoomManager:
                 raise RoomError("ROOM_PLAYING", "房间正在游戏中，暂时无法加入")
             if room.phase == FINISHED_PHASE:
                 raise RoomError("ROOM_FINISHED", "本局已结束，请等待房主开始新一局")
-            capacity = WEREWOLF_MAX_ROOM_PLAYERS if room.game_type == "werewolf" else (3 if room.game_type == "doudizhu" else MAX_PLAYERS)
+            capacity = WEREWOLF_MAX_ROOM_PLAYERS if room.game_type == "werewolf" else (3 if room.game_type == "doudizhu" else blackjack.MAX_PLAYERS if room.game_type == "blackjack" else MAX_PLAYERS)
             if len(room.players) >= capacity:
                 raise RoomError("ROOM_FULL", "房间人数已满")
             if clean_nickname is None:
@@ -369,6 +372,8 @@ class RoomManager:
         if player is None or player.websocket is not websocket:
             return
         room.players.remove(player)
+        if room.game_type == "doudizhu":
+            room.players[:] = [p for p in room.players if not p.bot]
         if not room.players:
             self._rooms.pop(room.room_id, None)
             return
@@ -380,7 +385,7 @@ class RoomManager:
             # 房主离开即主持人更换：同步给玩法状态（狼人杀主持人操作权限）
             if room.game.get("hostId") == player.player_id:
                 room.game["hostId"] = new_host.player_id
-        if room.game_type == "doudizhu" and room.phase != "waiting":
+        if room.game_type in ("doudizhu","blackjack") and room.phase != "waiting":
             room.phase = "waiting"
             room.game = {}
             for member in room.players:
@@ -433,7 +438,7 @@ class RoomManager:
                 raise RoomError("NOT_HOST", "只有房主可以开始游戏")
             if room.phase in IN_GAME_PHASES and room.game_type != "truth":
                 raise RoomError("GAME_RUNNING", "游戏正在进行中")
-            if len(room.players) < 2:
+            if len(room.players) < 2 and room.game_type not in ("doudizhu","blackjack"):
                 raise RoomError("NEED_MORE_PLAYERS", "至少需要 2 名玩家才能开始")
             if any(
                 not p.ready for p in room.players if p.player_id != room.host_id
@@ -461,7 +466,24 @@ class RoomManager:
                     **config,
                 }
             if room.game_type == "doudizhu":
-                room.game = doudizhu.start_game(room.player_ids(), room.host_id, config, previous=room.game)
+                fill = config.get("fillBots", bool(room.game.get("botIds")))
+                if type(fill) is not bool:
+                    raise RoomError("INVALID_CONFIG", "AI 补位开关必须为布尔值")
+                # 在合法发牌完成后才将新机器人座位加入房间，失败不改变成员。
+                roster = list(room.players)
+                if fill:
+                    while len(roster) < 3:
+                        bot = self._new_player(f"AI {len(roster)+1}", ready=True)
+                        bot.bot = True
+                        roster.append(bot)
+                if len(roster) == 1:
+                    raise RoomError("NEED_MORE_PLAYERS", "请选择 AI 补位或邀请好友")
+                ids = [p.player_id for p in roster]
+                room.game = doudizhu.start_game(ids, room.host_id, config, previous=room.game,
+                                               bot_ids=[p.player_id for p in roster if p.bot])
+                room.players = roster
+            elif room.game_type == "blackjack":
+                room.game = blackjack.start_game(room.player_ids(),room.host_id,config,previous=room.game)
             else:
                 room.game = module.start_game(room.player_ids(), room.host_id, config)
             if room.game_type == "werewolf":
@@ -478,10 +500,10 @@ class RoomManager:
     ) -> None:
         async with self._lock:
             room, player = self._session(websocket)
-            if room.game_type == "doudizhu" and room.phase == "playing":
-                advanced = await self._expire_doudizhu_locked(room)
-                if isinstance(action, str) and action in doudizhu.TIMED_ACTIONS:
-                    if advanced or ("turnId" in payload and payload["turnId"] != room.game.get("turnId")):
+            if room.game_type in ("doudizhu","blackjack") and room.phase == "playing":
+                advanced = await self._expire_timed_locked(room)
+                if isinstance(action, str) and action in GAME_MODULES[room.game_type].TIMED_ACTIONS:
+                    if advanced or ((room.game_type == "blackjack" or "turnId" in payload) and payload.get("turnId") != room.game.get("turnId")):
                         raise RoomError("STALE_TURN", "本回合已结束，请操作最新回合")
             if room.game_type == "werewolf" and action == "round.reset":
                 if player.player_id != room.host_id:
@@ -495,7 +517,7 @@ class RoomManager:
                 room.updated_at = time.time()
                 await self._broadcast_state(room, websocket, seq)
                 return
-            if room.game_type in ("bomb", "doudizhu") and action == "challenge.toggle":
+            if room.game_type in ("bomb", "doudizhu", "blackjack") and action == "challenge.toggle":
                 if player.player_id != room.host_id:
                     raise RoomError("NOT_HOST", "只有房主可以调整联动")
                 if room.phase not in ("playing", "finished") or not room.game:
@@ -504,7 +526,7 @@ class RoomManager:
                 room.updated_at = time.time()
                 await self._broadcast_state(room, websocket, seq)
                 return
-            if room.game_type in ("bomb", "doudizhu") and room.phase == "finished" and action == "challenge.choose":
+            if room.game_type in ("bomb", "doudizhu", "blackjack") and room.phase == "finished" and action == "challenge.choose":
                 GAME_MODULES[room.game_type].choose_challenge(room.game, player.player_id, payload)
                 room.updated_at = time.time()
                 await self._broadcast_state(room, websocket, seq)

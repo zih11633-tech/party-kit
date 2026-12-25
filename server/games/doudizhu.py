@@ -89,13 +89,14 @@ def beats(new, old):
     return new[0] == old[0] and new[2] == old[2] and new[1] > old[1]
 
 
-def start_game(player_ids, host_id, config=None, previous=None):
+def start_game(player_ids, host_id, config=None, previous=None, bot_ids=None):
     if len(player_ids) != 3:
         raise GameError("NEED_THREE_PLAYERS", "斗地主需要正好三名玩家")
     config = config or {}
     previous = previous or {}
     enabled = linkage.validate_enabled(config.get("truthDare", previous.get("truthDare", False)))
     scores = previous.get("scores", {})
+    bots = list(previous.get("botIds", []) if bot_ids is None else bot_ids)
     deck = list(range(54))
     random.shuffle(deck)
     game = {
@@ -110,7 +111,7 @@ def start_game(player_ids, host_id, config=None, previous=None):
         "roundScores": {}, "spring": None, "revealedId": None,
         "candidateId": None, "callerId": None, "robQueue": [], "robs": [],
         "truthDare": enabled, "challenges": {},
-        "autoPlayers": [], "lastAutoAction": None,
+        "autoPlayers": bots.copy(), "botIds": bots, "lastAutoAction": None,
     }
     reset_timer(game)
     return game
@@ -120,7 +121,7 @@ def reset_timer(game, now=None):
     """只在新回合/阶段或当前玩家取消托管时重新计时。"""
     stage = game["stage"]
     duration = {"bidding": BID_MS, "robbing": ROB_MS, "doubling": DOUBLE_MS, "cards": PLAY_MS}.get(stage, 0)
-    if stage == "cards" and game["currentPlayerId"] in game["autoPlayers"]:
+    if (stage == "cards" and game["currentPlayerId"] in game["autoPlayers"]) or (stage in ("bidding","robbing") and game["currentPlayerId"] in game["botIds"]):
         duration = AUTO_MS
     game["turnId"] = uuid.uuid4().hex if duration else None
     game["deadlineAt"] = (now_ms() if now is None else now) + duration if duration else None
@@ -133,7 +134,7 @@ def expired(game, now=None):
 
 
 def cancel_auto(game, player_id):
-    if game["stage"] != "cards" or player_id not in game["autoPlayers"]:
+    if game["stage"] != "cards" or player_id in game["botIds"] or player_id not in game["autoPlayers"]:
         raise GameError("NOT_AUTO", "当前没有托管可取消")
     game["autoPlayers"].remove(player_id)
     if game["currentPlayerId"] == player_id:
@@ -157,9 +158,13 @@ def expire_turn(game, player_ids, now=None):
     else:
         actors = [actor]
         if stage == "bidding":
-            action, payload = "bid", {"bid": 0}
+            from .doudizhu_ai import choose_bid
+            bid = choose_bid(game["hands"][actor], len(game["bids"]) == 2) if actor in game["botIds"] else 0
+            action, payload = "bid", {"bid": bid}
         elif stage == "robbing":
-            action, payload = "rob", {"rob": False}
+            from .doudizhu_ai import choose_rob
+            rob = choose_rob(game["hands"][actor]) if actor in game["botIds"] else False
+            action, payload = "rob", {"rob": rob}
         elif stage == "cards":
             from .doudizhu_ai import choose_action
             if actor not in game["autoPlayers"]:
@@ -170,6 +175,8 @@ def expire_turn(game, player_ids, now=None):
         phase = _apply_action(game, player_ids, actor, action, payload)
     reset_timer(game, now)
     game["lastAutoAction"] = {"playerIds": actors, "action": action, "turnId": before_turn}
+    if actor in game["botIds"] and stage in ("bidding","robbing"):
+        game["lastAutoAction"].update(payload)
     return phase
 
 
@@ -187,6 +194,7 @@ def assign_landlord(game, player):
     game["landlordId"] = player
     game["hands"][player] = sorted(game["hands"][player] + game["bottom"])
     game["stage"] = "doubling"
+    game["doubles"] = {p:1 for p in game["botIds"]}
     game["currentPlayerId"] = None
     game["robQueue"] = []
 
@@ -214,12 +222,12 @@ def finish(game, player_ids, player_id):
         game["scores"][p] += delta
     game["stage"] = "finished"
     game["currentPlayerId"] = None
-    linkage.prepare(game, [p for p in player_ids if p not in game["winnerIds"]])
+    linkage.prepare(game, [p for p in player_ids if p not in game["winnerIds"] and p not in game["botIds"]])
     return "finished"
 
 
 def set_linkage(game, enabled):
-    losers = [p for p in game["order"] if p not in game["winnerIds"]] if game["stage"] == "finished" else []
+    losers = [p for p in game["order"] if p not in game["winnerIds"] and p not in game["botIds"]] if game["stage"] == "finished" else []
     linkage.set_enabled(game, enabled, losers)
 
 
@@ -358,5 +366,5 @@ def public_snapshot(game, phase, viewer_id=None, is_host=False):
         "revealedHand": game["hands"][game["revealedId"]] if game["revealedId"] else [],
         "truthDare": game["truthDare"], "challenges": list(game["challenges"].values()),
         "turnId": game["turnId"], "deadlineAt": game["deadlineAt"], "durationMs": game["durationMs"],
-        "serverNow": now_ms(), "autoPlayers": game["autoPlayers"], "lastAutoAction": game["lastAutoAction"],
+        "serverNow": now_ms(), "autoPlayers": game["autoPlayers"], "botIds": game["botIds"], "lastAutoAction": game["lastAutoAction"],
     }

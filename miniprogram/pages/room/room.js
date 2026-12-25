@@ -3,6 +3,7 @@ const { validateRange } = require('../../utils/bomb-range');
 
 const GAME_NAMES = {
   doudizhu: '斗地主',
+  blackjack: '21 点',
   bomb: '数字炸弹',
   truth: '真心话大冒险',
   werewolf: '狼人杀助手',
@@ -24,6 +25,7 @@ const TRUTH_PACK_NAMES = {
 // 各玩法对应的对局页面
 const GAME_PAGES = {
   doudizhu: '/pages/doudizhu/doudizhu',
+  blackjack: '/pages/blackjack/blackjack',
   bomb: '/pages/bomb/bomb',
   truth: '/pages/truth/truth',
   werewolf: '/pages/werewolf/werewolf',
@@ -95,6 +97,9 @@ Page({
     baseCanStart: false,
     bombTruthDare: false,
     doudizhuTruthDare: false,
+    fillBots: false,
+    blackjackTruthDare: false,
+    dealerMode: 'ai',
     bombLow: '1',
     bombHigh: '100',
     bombRangeError: '',
@@ -200,7 +205,8 @@ Page({
     const inGame = isInGame(state.phase);
     const baseCanStart =
       state.you.isHost &&
-      (state.gameType === "doudizhu" ? state.players.length === 3 : state.players.length >= 2) &&
+      (state.gameType === "doudizhu" ? state.players.length === 3 || this.data.fillBots :
+        state.gameType === "blackjack" ? (state.players.length >= (this.data.dealerMode === 'rotate' ? 2 : 1)) : state.players.length >= 2) &&
       othersReady &&
       !inGame;
 
@@ -227,7 +233,14 @@ Page({
     if (state.gameType === 'doudizhu' && state.you.isHost && state.game &&
       (inGame || previous !== state.phase || !this.doudizhuSetupLoaded)) {
       configPatch.doudizhuTruthDare = !!state.game.truthDare;
+      configPatch.fillBots = (state.game.botIds || []).length > 0;
       this.doudizhuSetupLoaded = true;
+    }
+    if (state.gameType === 'blackjack' && state.you.isHost && state.game &&
+      (inGame || previous !== state.phase || !this.blackjackSetupLoaded)) {
+      configPatch.dealerMode = state.game.dealerMode || 'ai';
+      configPatch.blackjackTruthDare = !!state.game.truthDare;
+      this.blackjackSetupLoaded = true;
     }
     const truthPack = state.gameType === 'truth'
       ? (state.category || (state.game && state.game.pack) || 'mixed')
@@ -333,6 +346,29 @@ Page({
     }));
   },
 
+  updateCardStart(patch) {
+    const next = Object.assign({},this.data,patch);
+    const ready = next.players.every(p => p.playerId === next.myPlayerId || p.ready);
+    const count = next.players.length;
+    const can = next.isHost && !next.inGame && ready &&
+      (next.gameType === 'doudizhu' ? count === 3 || next.fillBots :
+       next.dealerMode === 'rotate' ? count >= 2 : count >= 1);
+    this.setData({...patch,baseCanStart:can,canStart:can});
+  },
+
+  onFillBots(e) {
+    if (this.data.isHost && this.data.phase === 'waiting') this.updateCardStart({fillBots:!!e.detail.value});
+  },
+
+  onDealerMode(e) {
+    const mode=e.currentTarget.dataset.mode;
+    if (this.data.isHost && !this.data.inGame && ['ai','rotate'].includes(mode)) this.updateCardStart({dealerMode:mode});
+  },
+
+  onBlackjackTruthToggle(e) {
+    if (this.data.isHost && !this.data.inGame) this.setData({blackjackTruthDare:!!e.detail.value});
+  },
+
   onDoudizhuTruthToggle(e) {
     if (this.data.isHost && !this.data.inGame) this.setData({ doudizhuTruthDare: !!e.detail.value });
   },
@@ -366,10 +402,18 @@ Page({
     }
     if (this.data.gameType === 'doudizhu') {
       if (!this.data.baseCanStart) {
-        wx.showToast({ title: '需要三名玩家且全部准备', icon: 'none' });
+        wx.showToast({ title: '邀请好友或开启 AI 补位，等待真人玩家准备', icon: 'none' });
         return;
       }
       payload = { truthDare: !!this.data.doudizhuTruthDare };
+      if (this.data.fillBots) payload.fillBots = true;
+    }
+    if (this.data.gameType === 'blackjack') {
+      if (!this.data.baseCanStart) {
+        wx.showToast({title:'真人轮庄需要至少两人且准备完成',icon:'none'});
+        return;
+      }
+      payload={dealerMode:this.data.dealerMode,truthDare:!!this.data.blackjackTruthDare};
     }
     if (this.data.gameType === 'werewolf') {
       const validated = validateRoles(this.data);

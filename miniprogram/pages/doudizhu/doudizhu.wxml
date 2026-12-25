@@ -3,7 +3,7 @@
     <view class="field-label">第 {{round}} 局 · 底分 {{baseScore}} · 公共倍率 ×{{multiplier}}</view>
     <view wx:if="{{multiplierText}}" class="field-label">{{multiplierText}}</view>
     <view wx:for="{{players}}" wx:key="playerId" class="player-row {{item.current ? 'current' : ''}}">
-      <view><text>{{item.nickname}} {{item.role}}</text><text> · {{item.online ? '' : '离线 · '}}{{item.count}} 张 {{item.doubleText}}<text wx:if="{{item.auto}}"> · 托管</text></text></view>
+      <view><text>{{item.nickname}} {{item.role}}</text><text> · {{item.online ? '' : '离线 · '}}{{item.count}} 张 {{item.doubleText}}<text wx:if="{{item.auto && !item.bot}}"> · 托管</text><text wx:if="{{item.bot}}"> · AI</text></text></view>
       <text>{{item.score}} 分 <text wx:if="{{phase === 'finished'}}">({{item.deltaText}})</text></text>
     </view>
     <view class="field-label" wx:if="{{bottom.length}}">地主底牌</view>
@@ -24,7 +24,7 @@
     <view class="field-label">{{stageName}} <text wx:if="{{stage !== 'doubling'}}">· {{isMyTurn ? '轮到你' : '等待 ' + turnName}}</text></view>
     <view class="timer-row" wx:if="{{secondsLeft !== null}}">
       <text class="timer-seconds {{secondsLeft <= 5 ? 'timer-urgent' : ''}}">{{secondsLeft}} 秒</text>
-      <text>{{clockExpired ? '等待服务端处理' : (stage === 'cards' ? (currentAuto ? 'AI 托管中' : '超时自动托管') : (stage === 'bidding' ? '超时不叫地主' : (stage === 'robbing' ? '超时不抢地主' : '超时不加倍')))}}</text>
+      <text>{{clockExpired ? '等待服务端处理' : (stage === 'cards' ? (currentAuto ? 'AI 托管中' : '超时自动托管') : (stage === 'bidding' ? (currentAuto ? 'AI 叫地主' : '超时不叫地主') : (stage === 'robbing' ? (currentAuto ? 'AI 抢地主' : '超时不抢地主') : '超时不加倍')))}}</text>
     </view>
     <view class="field-label" wx:if="{{lastAutoText}}">{{lastAutoText}}</view>
     <view wx:if="{{stage === 'bidding'}}">

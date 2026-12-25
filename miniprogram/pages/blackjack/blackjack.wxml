@@ -1,0 +1,36 @@
+<view class="page">
+  <view class="panel">
+    <view class="table-head"><text>第 {{round}} 局 · {{dealerName}}</text><text>{{dealerScore}} 分 <text wx:if="{{phase === 'finished'}}">({{dealerDelta > 0 ? '+' : ''}}{{dealerDelta}})</text></text></view>
+    <view class="cards"><view wx:for="{{dealerCards}}" wx:key="key" class="card {{item.red ? 'red' : ''}} {{item.hidden ? 'hidden' : ''}}">{{item.label}}{{item.suit}}</view></view>
+    <view wx:if="{{dealerPoints !== null}}">庄家 {{dealerPoints}} 点</view>
+    <view wx:else class="hint">闲家操作时隐藏庄家暗牌</view>
+  </view>
+  <view wx:if="{{phase === 'playing'}}" class="panel">
+    <view class="table-head"><text>{{myTurn ? '轮到你' : '等待 ' + turnName}}</text><text class="timer {{secondsLeft <= 5 ? 'urgent' : ''}}">{{secondsLeft}} 秒</text></view>
+    <view class="hint">{{clockExpired ? '等待服务端处理' : (stage === 'dealer' ? '庄家按规则操作' : '超时自动停牌')}}</view>
+    <view wx:if="{{lastAutoText}}" class="hint">{{lastAutoText}}</view>
+    <view wx:if="{{actions.length}}" class="action-row">
+      <button wx:for="{{actions}}" wx:key="key" size="mini" data-action="{{item.key}}" disabled="{{sending || clockExpired}}" bindtap="onAction">{{item.label}}</button>
+    </view>
+  </view>
+  <view wx:for="{{players}}" wx:key="playerId" class="panel">
+    <view class="table-head"><text>{{item.nickname}}{{item.me ? '（我）' : ''}}{{item.online ? '' : ' · 离线'}}</text><text>{{item.score}} 分 <text wx:if="{{phase === 'finished'}}">({{item.delta > 0 ? '+' : ''}}{{item.delta}})</text></text></view>
+    <view wx:for="{{item.hands}}" wx:for-item="hand" wx:for-index="hIndex" wx:key="key" class="hand {{hand.current ? 'active' : ''}}">
+      <view>手牌 {{hIndex + 1}} · {{hand.points}} 点 · {{hand.info}} <text wx:if="{{hand.factor === 2}}">×2</text></view>
+      <view class="cards"><view wx:for="{{hand.cardViews}}" wx:for-item="card" wx:key="key" class="card {{card.red ? 'red' : ''}}">{{card.label}}{{card.suit}}</view></view>
+    </view>
+  </view>
+  <view class="panel">
+    <view class="table-head"><text>真心话大冒险联动 · {{truthDare ? '开启' : '关闭'}}</text><switch wx:if="{{isHost}}" checked="{{truthDare}}" disabled="{{sending}}" bindchange="onTruthToggle" /></view>
+    <view wx:if="{{phase === 'finished'}}">
+      <view wx:for="{{challenges}}" wx:key="playerId" class="challenge">{{item.name}} · {{item.status === 'drawn' ? (item.kind === 'truth' ? '真心话：' : '大冒险：') + item.text : (item.status === 'skipped' ? '已跳过' : (truthDare ? '待选择' : '联动关闭'))}}</view>
+      <view wx:if="{{canChooseChallenge}}" class="action-row">
+        <button size="mini" data-kind="truth" disabled="{{sending}}" bindtap="onChallenge">真心话</button>
+        <button size="mini" data-kind="dare" disabled="{{sending}}" bindtap="onChallenge">大冒险</button>
+        <button size="mini" data-kind="skip" disabled="{{sending}}" bindtap="onChallenge">跳过</button>
+      </view>
+      <button wx:if="{{isHost}}" class="btn btn-primary" disabled="{{sending}}" bindtap="onRestart">下一局（保留积分）</button>
+    </view>
+  </view>
+  <button class="btn btn-secondary" bindtap="onBackTap">返回房间</button>
+</view>

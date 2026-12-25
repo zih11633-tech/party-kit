@@ -156,7 +156,9 @@ Page({
     const selectedIds = isMyTurn && g.stage === 'cards' && !autoActive && turnId === previousTurnId ? this.data.selectedIds.filter(id => hand.includes(id)) : [];
     const challenges = (g.challenges || []).map(c => ({ ...c, name: name(c.playerId) }));
     const event = g.lastAutoAction;
-    const lastAutoText = event ? (event.playerIds || []).map(name).join('、') + ' · ' + (AUTO_ACTION_NAMES[event.action] || '自动操作') : '';
+    const actionName = event && (event.action === 'bid' && event.bid ? 'AI 叫地主' :
+      event.action === 'rob' && event.rob ? 'AI 抢地主' : AUTO_ACTION_NAMES[event.action]);
+    const lastAutoText = event ? (event.playerIds || []).map(name).join('、') + ' · ' + (actionName || '自动操作') : '';
     this.setData({ turnId, autoActive, currentAuto: autoPlayers.includes(g.currentPlayerId), lastAutoText, hand: hand.map(id => cardView(id, selectedIds.includes(id))), selectedIds, players, bottom: (g.bottom || []).map(id => cardView(id)),
       lastCards: g.lastPlay ? g.lastPlay.cards.map(id => cardView(id)) : [],
       stage: g.stage, stageName: STAGE_NAMES[g.stage] || '', phase: state.phase, isMyTurn, isHost: state.you.isHost, sending: false, highBid: Math.max(0, ...(g.bids || []).map(b => b.bid)),

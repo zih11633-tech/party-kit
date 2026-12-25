@@ -29,7 +29,8 @@
 - [x] M2 狼人杀自由发牌：身份名称与数量自定义，房主可参与，最多 24 名房间成员，保留经典模式与辅助计时。
 - [x] 数字炸弹：房主自定义整数区间，结算后可沿用原区间或调整再玩。
 - [x] 单人工具：幸运轮盘，自定义等概率选项，独立于房间和服务端，选项保存在本机。
-- [x] 斗地主：三人好友房、随机发牌、叫抢地主、明牌、加倍/超级加倍、牌型校验、春天与反春天、跨局积分结算、服务端回合倒计时与超时托管。
+- [x] 21 点：1～6 名真人、AI 庄家或真人轮庄、要牌/停牌/分牌/加倍/投降、回合计时、固定积分、可选挑战联动。
+- [x] 斗地主：三人好友房或 AI 补位（单人/双人也可开局）、随机发牌、叫抢地主、明牌、加倍/超级加倍、牌型校验、春天与反春天、跨局积分结算、服务端回合倒计时与超时托管。
 - [x] 数字炸弹/斗地主联动：房主开局前、对局中或结算后均可开启/关闭，败方自愿选真心话、大冒险或跳过。
 - [x] 自动化测试 176 项通过：后端 pytest 129 项 + 小程序端 Node 测试 47 项
 - [ ] **待人工确认**：微信开发者工具 / 真机联调（M1 见 `docs/M1_ACCEPTANCE.md`，M2 见 `docs/M2_ACCEPTANCE.md`）
@@ -67,7 +68,7 @@ WebSocket 地址：`ws://127.0.0.1:8000/ws`。发送以下 JSON 可验证心跳�
 {"type":"heartbeat","seq":1,"payload":{},"ts":1766563200000}
 ```
 
-预期收到 `type` 为 `heartbeat.ack`、`seq` 为 `1` 的响应。已支持 `room.create`、`room.join`、`room.leave`、`player.ready`、`game.start`、`game.action` 等消息；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu`，协议详见 [`docs/WS_PROTOCOL.md`](docs/WS_PROTOCOL.md)。
+预期收到 `type` 为 `heartbeat.ack`、`seq` 为 `1` 的响应。已支持 `room.create`、`room.join`、`room.leave`、`player.ready`、`game.start`、`game.action` 等消息；`gameType` 取 `bomb` / `truth` / `werewolf` / `doudizhu` / `blackjack`，协议详见 [`docs/WS_PROTOCOL.md`](docs/WS_PROTOCOL.md)。
 
 ## 运行测试
 
@@ -92,6 +93,7 @@ python scripts/smoke_m1.py ws://127.0.0.1:8000/ws   # 房间/数字炸弹/重连
 python scripts/smoke_m2.py ws://127.0.0.1:8000/ws   # 真心话大冒险/狼人杀
 python scripts/smoke_doudizhu.py ws://127.0.0.1:8000/ws # 三人斗地主
 python scripts/smoke_doudizhu_timer.py ws://127.0.0.1:8000/ws # 倒计时/托管（默认约1分钟）
+python scripts/smoke_blackjack.py ws://127.0.0.1:8000/ws # 单人21点、真人轮庄、斗地主补位
 ```
 
 > Node 测试只验证 `utils/ws.js` 与页面逻辑（消息匹配、重连载荷、输入校验、状态计算），不能代替微信开发者工具与真机验证。
@@ -105,11 +107,11 @@ party-kit/
 │   ├── main.py           # FastAPI 入口、REST 与 WebSocket 路由
 │   ├── ws_manager.py     # WebSocket 连接管理
 │   ├── room_manager.py   # 房间/成员/重连/广播与玩法分发
-│   ├── games/            # 可插拔玩法：bomb.py / truth.py / werewolf.py / doudizhu.py
+│   ├── games/            # 可插拔玩法：bomb.py / truth.py / werewolf.py / doudizhu.py / blackjack.py
 │   ├── data/             # 题库数据（questions.json）
 │   ├── tests/            # 后端测试
 │   └── requirements*.txt
-├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹、真心话大冒险、狼人杀助手、幸运轮盘、斗地主）
+├── miniprogram/           # 原生微信小程序（大厅、房间、数字炸弹、真心话大冒险、狼人杀助手、幸运轮盘、斗地主、21 点）
 ├── scripts/               # 真实进程冒烟脚本
 ├── tests/miniprogram/     # 小程序端 Node 测试（模拟 wx 环境）
 ├── README.md
@@ -124,7 +126,8 @@ party-kit/
 4. 成员点「准备」后，房主点「开始游戏」，自动进入对应对局页：
    - 数字炸弹：房主在房间设置区间（默认 1～100，支持 -9999～9999 内的整数），轮流猜数，猜中炸弹者输；结算后可修改或沿用原区间；
    - 真心话大冒险：进入对局后房主可选 9 类题库（混合/家庭/同学聚会/好友爽玩/暧昧/破冰新人类/职场同事/情侣/节日聚会），任意玩家抽真心话/大冒险/随机，房主可随时切换题库，可加房间内自定义题；
-   - 斗地主：三名玩家准备后随机发牌，叫抢地主或明牌、选择加倍、轮流出牌，结算积分并保留至下一局；
+   - 斗地主：三名真人或房主开启 AI 补位凑满三名玩家，随机发牌，叫抢地主或明牌、选择加倍、轮流出牌，结算积分并保留至下一局；
+   - 21 点：一人选择 AI 庄家直接开局，多人还可选择真人轮庄；支持要牌、停牌、分牌、加倍、投降，按固定娱乐积分结算；
    - 狼人杀助手：房主配置任意身份及数量（房间最多 24 人），可选择自己也参与发牌，随机私密发放；自由模式不限制阵营/胜负，经典规则和辅助计时可选。
 5. 真机调试时把 `miniprogram/utils/config.js` 的 `WS_URL` 改成电脑局域网 IP（`ws://192.168.x.x:8000/ws`），手机与电脑连同一 WiFi。
 6. 逐项验收清单见 [`docs/M1_ACCEPTANCE.md`](docs/M1_ACCEPTANCE.md) 与 [`docs/M2_ACCEPTANCE.md`](docs/M2_ACCEPTANCE.md)。

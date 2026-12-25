@@ -1,7 +1,8 @@
 const ws = require('../../utils/ws');
 
 const GAMES = [
-  { key: "doudizhu", name: "斗地主", desc: "三人好友房，抢地主、加倍与累计积分", available: true },
+  { key: "blackjack", name: "21 点", desc: "单人或多人，AI 庄家与真人轮庄", available: true },
+  { key: "doudizhu", name: "斗地主", desc: "好友联机或 AI 补位，抢地主、加倍与积分", available: true },
   { key: 'bomb', name: '数字炸弹', desc: '轮流猜数，猜中炸弹的人输', available: true },
   { key: 'truth', name: '真心话大冒险', desc: '对局内选择题库，不重复抽题', available: true },
   { key: 'werewolf', name: '狼人杀助手', desc: '自由配置身份、随机私密发牌与计时', available: true },

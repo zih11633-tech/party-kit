@@ -1,0 +1,11 @@
+.table-head { display:flex; justify-content:space-between; align-items:center; gap:12rpx; font-weight:600; }
+.cards { display:flex; flex-wrap:wrap; gap:8rpx; padding:12rpx 0; }
+.card { min-width:64rpx; height:94rpx; padding:0 8rpx; display:flex; align-items:center; justify-content:center; border:2rpx solid #d4dae2; background:#fff; border-radius:8rpx; font-size:29rpx; }
+.card.red { color:#b52c39; }
+.card.hidden { color:#fff; background:#496fac; }
+.hand { padding:12rpx; border-radius:10rpx; margin-top:8rpx; }
+.hand.active { background:#edf2ff; }
+.timer { font-size:40rpx; color:#285dcc; }
+.timer.urgent { color:#c3313f; }
+.action-row { display:flex; flex-wrap:wrap; gap:8rpx; padding:12rpx 0; }
+.challenge { padding:12rpx 0; line-height:1.5; }

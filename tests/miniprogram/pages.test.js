@@ -674,3 +674,82 @@ test('斗地主明牌确认弹窗不允许跨回合提交', () => {
     assert.equal(sent.length,0);
   } finally { ws.send=original; wx.showModal=modal; }
 });
+
+test('斗地主房主单人开启 AI 补位后即可开局，默认仍需三人', () => {
+  const page=instantiate(roomDef);
+  page.roomId='123456';
+  const s=makeState({gameType:'doudizhu',you:{playerId:'p_host',isHost:true}});
+  s.players=s.players.slice(0,1);
+  page.applyState(s);
+  assert.equal(page.data.canStart,false);
+  page.onFillBots({detail:{value:true}});
+  assert.equal(page.data.canStart,true);
+  const original=ws.send;
+  let payload;
+  ws.send=(type,p)=>{payload=p;return Promise.resolve();};
+  try {page.onStartTap();assert.deepEqual(payload,{truthDare:false,fillBots:true});}
+  finally {ws.send=original;}
+});
+
+test('21 点单人 AI 庄家可开始，真人轮庄至少两人', () => {
+  const page=instantiate(roomDef);page.roomId='123456';
+  const s=makeState({gameType:'blackjack',you:{playerId:'p_host',isHost:true}});
+  s.players=s.players.slice(0,1);
+  page.applyState(s);
+  assert.equal(page.data.canStart,true);
+  page.onDealerMode({currentTarget:{dataset:{mode:'rotate'}}});
+  assert.equal(page.data.canStart,false);
+  page.onDealerMode({currentTarget:{dataset:{mode:'ai'}}});
+  const original=ws.send;
+  let payload;
+  ws.send=(type,p)=>{payload=p;return Promise.resolve();};
+  try {page.onStartTap();assert.deepEqual(payload,{dealerMode:'ai',truthDare:false});}
+  finally {ws.send=original;}
+});
+
+require('../../miniprogram/pages/blackjack/blackjack.js');
+const blackjackDef=capturedPage;
+test('21 点庄家暗牌隐藏，合法操作带回合标识，超时不由客户端发送', () => {
+  const page=instantiate(blackjackDef);
+  const state=makeState({gameType:'blackjack',phase:'playing',game:{
+    stage:'players',dealerId:'ai_dealer',dealerCards:[9,null],dealerPoints:null,
+    turnId:'bj1',deadlineAt:20000,serverNow:0,currentPlayerId:'p_guest',availableActions:['hit','stand','split'],
+    hands:{p_guest:[{cards:[7,20],points:16,status:'playing'}]},scores:{p_guest:0,ai_dealer:0}
+  }});
+  const original=ws.send,sent=[];
+  ws.send=(type,p)=>{sent.push(p);return Promise.resolve();};
+  try {
+    page.applyState(state);
+    assert.equal(page.data.dealerName,'AI 庄家');
+    assert.equal(page.data.dealerCards[1].hidden,true);
+    assert.equal(page.data.secondsLeft,20);
+    page.onAction({currentTarget:{dataset:{action:'double'}}});
+    assert.equal(sent.length,0);
+    page.onAction({currentTarget:{dataset:{action:'split'}}});
+    assert.deepEqual(sent,[{action:'split',turnId:'bj1'}]);
+    page.applyState(state);
+    page.refreshClock(page.localDeadline+1);
+    page.onAction({currentTarget:{dataset:{action:'hit'}}});
+    assert.equal(sent.length,1);
+  } finally {ws.send=original;}
+});
+
+test('21 点结算显示分牌结果与累计积分，败方可选择跳过', () => {
+  const page=instantiate(blackjackDef);
+  const state=makeState({gameType:'blackjack',phase:'finished',game:{
+    stage:'finished',dealerId:'ai_dealer',dealerCards:[9,6],dealerPoints:17,
+    hands:{p_guest:[{cards:[9,5],points:16,status:'stood',result:'loss',delta:-2}]},
+    scores:{p_guest:-2,ai_dealer:2},roundScores:{p_guest:-2,ai_dealer:2},
+    truthDare:true,challenges:[{playerId:'p_guest',status:'pending'}]
+  }});
+  const original=ws.send,sent=[];
+  ws.send=(type,p)=>{sent.push(p);return Promise.resolve();};
+  try {
+    page.applyState(state);
+    assert.equal(page.data.dealerScore,2);
+    assert.equal(page.data.players.find(p=>p.me).hands[0].info,'负 · -2');
+    assert.equal(page.data.canChooseChallenge,true);
+    page.onChallenge({currentTarget:{dataset:{kind:'skip'}}});
+    assert.deepEqual(sent,[{action:'challenge.choose',kind:'skip'}]);
+  } finally {ws.send=original;}
+});

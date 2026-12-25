@@ -10,11 +10,11 @@ from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from .games import bomb, truth, werewolf, doudizhu
+from .games import bomb, truth, werewolf, doudizhu, blackjack
 from .room_manager import RoomError, RoomManager
 from .ws_manager import manager as connections
 
-GAME_ERRORS = (RoomError, bomb.GameError, truth.GameError, werewolf.GameError, doudizhu.GameError)
+GAME_ERRORS = (RoomError, bomb.GameError, truth.GameError, werewolf.GameError, doudizhu.GameError, blackjack.GameError)
 
 
 APP_NAME = "party-kit-api"

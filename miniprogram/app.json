@@ -6,7 +6,8 @@
     "pages/truth/truth",
     "pages/werewolf/werewolf",
     "pages/wheel/wheel",
-    "pages/doudizhu/doudizhu"
+    "pages/doudizhu/doudizhu",
+    "pages/blackjack/blackjack"
   ],
   "window": {
     "navigationBarTitleText": "聚会工具箱",

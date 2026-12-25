@@ -84,3 +84,18 @@ def choose_action(hand, last_play, player_id, landlord_id):
         return "pass", {}
     # 首出绝不可不出；单张必为合法牌型。
     return "play", {"cards": [min(hand)]}
+
+
+def strength(hand):
+    counts = defaultdict(int)
+    for c in hand:
+        counts[dd.rank(c)] += 1
+    return 3*counts[17] + 2*counts[16] + counts[15] + 3*sum(n == 4 for n in counts.values())
+
+
+def choose_bid(hand, last_chance=False):
+    return 1 if last_chance or strength(hand) >= 4 else 0
+
+
+def choose_rob(hand):
+    return strength(hand) >= 6

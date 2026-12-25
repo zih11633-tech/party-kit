@@ -14,6 +14,7 @@
       <view wx:for="{{players}}" wx:key="playerId" class="player-row">
         <view class="player-name">
           <text>{{item.nickname}}</text>
+          <text wx:if="{{item.bot}}" class="badge">机器人</text>
           <text wx:if="{{item.isHost}}" class="badge badge-host">房主</text>
           <text wx:if="{{item.playerId === myPlayerId}}" class="badge badge-me">我</text>
         </view>
@@ -25,10 +26,23 @@
   </view>
 
   <view wx:if="{{gameType === 'doudizhu'}}" class="panel">
-    <view>三人好友房 · 人齐且准备后开始</view>
+    <view>三人牌桌 · 可邀请好友或 AI 补位</view>
+    <view wx:if="{{isHost && phase === 'waiting'}}" class="mode-row">
+      <text>人数不足时 AI 补位</text><switch checked="{{fillBots}}" bindchange="onFillBots" />
+    </view>
     <view wx:if="{{isHost && !inGame}}" class="mode-row">
       <text>真心话大冒险联动</text>
       <switch checked="{{doudizhuTruthDare}}" bindchange="onDoudizhuTruthToggle" />
+    </view>
+  </view>
+  <view wx:if="{{gameType === 'blackjack'}}" class="panel">
+    <view>1～6 名真人参与 · 固定娱乐积分</view>
+    <view wx:if="{{isHost && !inGame}}">
+      <view class="mode-row">
+        <view class="mode-chip {{dealerMode === 'ai' ? 'mode-active' : ''}}" data-mode="ai" bindtap="onDealerMode">AI 庄家</view>
+        <view class="mode-chip {{dealerMode === 'rotate' ? 'mode-active' : ''}}" data-mode="rotate" bindtap="onDealerMode">真人轮庄（2人起）</view>
+      </view>
+      <view class="mode-row"><text>真心话大冒险联动</text><switch checked="{{blackjackTruthDare}}" bindchange="onBlackjackTruthToggle" /></view>
     </view>
   </view>
   <view class="panel setup-panel" wx:if="{{gameType === 'bomb' && isHost && !inGame}}">
@@ -92,7 +106,7 @@
   </view>
 
   <view class="actions">
-    <button wx:if="{{inGame}}" class="btn btn-primary" bindtap="onBackToGame">进入游戏</button>
+    <button wx:if="{{inGame || phase === 'finished'}}" class="btn btn-primary" bindtap="onBackToGame">{{inGame ? '进入游戏' : '查看结算'}}</button>
     <button
       wx:if="{{!isHost && phase === 'waiting'}}"
       class="btn {{myReady ? 'btn-secondary' : 'btn-primary'}}"
@@ -113,7 +127,7 @@
   </view>
 
   <view class="hint" wx:if="{{isHost && !inGame && !canStart}}">
-    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : (gameType === 'doudizhu' ? '需要正好三名玩家且全部准备' : '至少 2 名玩家，且所有成员准备后才能开始')}}
+    {{gameType === 'werewolf' ? '所有成员准备且身份牌配置正确后即可发牌' : (gameType === 'doudizhu' ? '邀请好友或开启 AI 补位，并等待真人玩家准备' : (gameType === 'blackjack' ? '请等待玩家准备，真人轮庄至少两人' : '至少 2 名玩家，且所有成员准备后才能开始'))}}
   </view>
   <view class="hint" wx:if="{{gameType === 'werewolf' && isHost && inGame}}">
     身份已分发，点击进入游戏查看
